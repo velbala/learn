@@ -20,15 +20,19 @@
  */
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent"
-import { Type } from "@sinclair/typebox"
+import { Type } from "typebox"
+import { fileURLToPath } from "node:url"
 import {
   applyEdit,
+  dirname,
   existsSync,
+  findChrome,
   join,
   mkdirSync,
   publish,
   readFileSync,
   run,
+  type RunResult,
   type Session,
   snippetAround,
   writeBody,
@@ -43,21 +47,62 @@ type RenderDetails = { ok: boolean; path: string; filename?: string }
 
 let session: Session | null = null
 
-/** Render an SVG file to PNG via rsvg-convert, falling back to magick. */
+const SVG_RENDER_SCRIPT = join(dirname(fileURLToPath(import.meta.url)), "svg_render.mjs")
+
+type Attempt = { ok: boolean; res: RunResult }
+
+/** rsvg-convert renders at the SVG's intrinsic size; -z 2 doubles it for crispness. */
+async function viaRsvg(svgPath: string, outPath: string, workDir: string): Promise<Attempt> {
+  const res = await run("rsvg-convert", ["-z", "2", svgPath, "-o", outPath], { cwd: workDir, timeoutMs: RENDER_TIMEOUT_MS })
+  return { ok: res.code === 0 && existsSync(outPath), res }
+}
+
+/** ImageMagick. -density 192 (~2x of 96dpi) for a crisp raster. */
+async function viaMagick(svgPath: string, outPath: string, workDir: string): Promise<Attempt> {
+  const res = await run("magick", ["-density", "192", "-background", "white", svgPath, outPath], {
+    cwd: workDir,
+    timeoutMs: RENDER_TIMEOUT_MS,
+  })
+  return { ok: res.code === 0 && existsSync(outPath), res }
+}
+
+/** An installed Chrome/Chromium/Edge, driven by svg_render.mjs. */
+async function viaBrowser(svgPath: string, outPath: string, workDir: string): Promise<Attempt> {
+  const chrome = findChrome()
+  if (!chrome) {
+    return {
+      ok: false,
+      res: {
+        code: null,
+        stdout: "",
+        stderr: "No Chrome, Chromium or Edge installation found. Set PI_VISUAL_CHROME to a browser executable.",
+        timedOut: false,
+      },
+    }
+  }
+  const res = await run(process.execPath, [SVG_RENDER_SCRIPT, chrome, svgPath, outPath], {
+    cwd: workDir,
+    timeoutMs: RENDER_TIMEOUT_MS,
+  })
+  return { ok: res.code === 0 && existsSync(outPath), res }
+}
+
+/**
+ * Render an SVG file to PNG. macOS/Linux: rsvg-convert, then ImageMagick, then
+ * an installed browser. Windows: the browser first (Edge is always present,
+ * and ImageMagick's built-in SVG renderer there is poor), then the others.
+ * On failure, returns the most informative error: one from a renderer that
+ * actually ran, rather than "command not found" from one that is not installed.
+ */
 async function renderSvg(svgPath: string, outPath: string, workDir: string) {
-  // rsvg-convert renders at the SVG's intrinsic size; -z 2 doubles it for crispness.
-  let res = await run("rsvg-convert", ["-z", "2", svgPath, "-o", outPath], {
-    cwd: workDir,
-    timeoutMs: RENDER_TIMEOUT_MS,
-  })
-  if (res.code === 0 && existsSync(outPath)) return { ok: true as const, res }
-  // Fallback: ImageMagick. -density 192 (~2x of 96dpi) for a crisp raster.
-  const magick = await run("magick", ["-density", "192", "-background", "white", svgPath, outPath], {
-    cwd: workDir,
-    timeoutMs: RENDER_TIMEOUT_MS,
-  })
-  if (magick.code === 0 && existsSync(outPath)) return { ok: true as const, res: magick }
-  return { ok: false as const, res: res.code !== null ? res : magick }
+  const order = process.platform === "win32" ? [viaBrowser, viaRsvg, viaMagick] : [viaRsvg, viaMagick, viaBrowser]
+  let best: RunResult | undefined
+  for (const attempt of order) {
+    const { ok, res } = await attempt(svgPath, outPath, workDir)
+    if (ok) return { ok: true as const, res }
+    if (!best || (best.code === null && res.code !== null)) best = res
+  }
+  return { ok: false as const, res: best as RunResult }
 }
 
 export default function svgToolsExtension(pi: ExtensionAPI) {
@@ -161,7 +206,7 @@ export default function svgToolsExtension(pi: ExtensionAPI) {
           content: [
             {
               type: "text",
-              text: `${note}SVG render FAILED — no image produced (tried rsvg-convert then magick). Fix the source with edit_svg and call render_svg again.\n\nError:\n${detail}`,
+              text: `${note}SVG render FAILED — no image produced (tried rsvg-convert, ImageMagick and an installed browser). Fix the source with edit_svg and call render_svg again.\n\nError:\n${detail}`,
             },
           ],
           details: { ok: false, path: "" } as RenderDetails,
