@@ -40,7 +40,7 @@ npm install
 
 The same commands work in PowerShell, Git Bash, and macOS/Linux shells. Then open pi in the project directory, log in to a model provider with `/login`, and ask it to teach you something. (Or copy the pieces you want into your existing project config.)
 
-To read lessons rendered (math, diagrams, quizzes), open the project folder as an [Obsidian](https://obsidian.md) vault and link a note to the session with `/md-log lesson.md`.
+To read lessons rendered (math, diagrams, quizzes), open the project folder as an [Obsidian](https://obsidian.md) vault and open the session's note. Every new session (starting pi, or `/new`) logs to its own file, `lessons/<date> <time>.md`; the footer shows its name. `/md-log some-note.md` switches the session to a file you choose, creating it if needed, and `/md-unlog` stops logging.
 
 ## Drill mode
 

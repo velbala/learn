@@ -17,8 +17,15 @@
  * tool_result. The question block NEVER contains the correct answer or
  * explanation (the user reads this file live).
  *
+ * A session that has no linked file gets one by itself: every new session
+ * (pi starting, or /new) logs to lessons/<date> <time>.md under the working
+ * directory. The file is only written once there is something to put in it,
+ * so sessions with no conversation leave nothing behind. Set PI_MD_LOG_AUTO=0
+ * to turn this off, or PI_MD_LOG_DIR to use another folder.
+ *
  * Commands:
- *   /md-log <filepath>  — Link a markdown file and backfill the session.
+ *   /md-log <filepath>  — Log to this file instead (created if missing) and
+ *                         backfill the session into it.
  *   /md-unlog           — Stop logging.
  *
  * Append-only. No send-back-to-agent functionality (that lived in the old
@@ -36,7 +43,30 @@ export default function mdLog(pi: ExtensionAPI) {
 
 	// --- State restoration on session restart ---
 
-	pi.on("session_start", async (_event, ctx) => {
+	function showStatus(ctx: any): void {
+		if (!logFile) {
+			ctx.ui.setStatus("md-log", undefined);
+			return;
+		}
+		const theme = ctx.ui.theme;
+		ctx.ui.setStatus("md-log", theme.fg("accent", "🗒 ") + theme.fg("dim", path.basename(logFile)));
+	}
+
+	/** lessons/2026-12-11 2130.md — a name that sorts by date and is free. */
+	function newLogPath(cwd: string): string {
+		const dir = path.resolve(cwd, process.env.PI_MD_LOG_DIR || "lessons");
+		const now = new Date();
+		const two = (n: number) => String(n).padStart(2, "0");
+		const stem =
+			`${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())} ` +
+			`${two(now.getHours())}${two(now.getMinutes())}`;
+		let file = path.join(dir, `${stem}.md`);
+		for (let n = 2; fs.existsSync(file); n++) file = path.join(dir, `${stem} (${n}).md`);
+		return file;
+	}
+
+	pi.on("session_start", async (event, ctx) => {
+		logFile = null;
 		let lastLinkData: { file: string | null } | undefined;
 		for (const entry of ctx.sessionManager.getEntries()) {
 			if (entry.type === "custom" && entry.customType === "md-log") {
@@ -45,12 +75,17 @@ export default function mdLog(pi: ExtensionAPI) {
 		}
 		if (lastLinkData?.file) {
 			logFile = lastLinkData.file;
-			const theme = ctx.ui.theme;
-			ctx.ui.setStatus(
-				"md-log",
-				theme.fg("accent", "🗒 ") + theme.fg("dim", path.basename(logFile)),
-			);
+		} else if (
+			lastLinkData === undefined &&
+			process.env.PI_MD_LOG_AUTO !== "0" &&
+			((event as any).reason === "new" || (event as any).reason === "startup")
+		) {
+			// A session nobody has linked or unlinked yet: give it its own file.
+			logFile = newLogPath(ctx.cwd);
+			pi.appendEntry("md-log", { file: logFile });
+			if ((event as any).reason === "new") ctx.ui.notify(`Logging this session to ${logFile}`, "info");
 		}
+		showStatus(ctx);
 	});
 
 	// --- Serialization: events can fire close together; keep appends ordered ---
@@ -71,6 +106,8 @@ export default function mdLog(pi: ExtensionAPI) {
 			let current = "";
 			if (fs.existsSync(logFile)) {
 				current = fs.readFileSync(logFile, "utf-8");
+			} else {
+				fs.mkdirSync(path.dirname(logFile), { recursive: true });
 			}
 			const prefix = current.trim().length > 0 ? "\n\n" : "";
 			fs.writeFileSync(logFile, current + prefix + text + "\n", "utf-8");
@@ -291,14 +328,17 @@ export default function mdLog(pi: ExtensionAPI) {
 				return;
 			}
 
-			const resolved = path.isAbsolute(filepath) ? filepath : path.resolve(ctx.cwd, filepath);
+			let resolved = path.isAbsolute(filepath) ? filepath : path.resolve(ctx.cwd, filepath);
+			if (!path.extname(resolved)) resolved += ".md";
 
-			// The file must already exist — /md-log links into an existing note,
-			// it never creates one. This avoids silently scattering new files
-			// (and parent directories) around the vault from a typo'd path.
+			// A missing file is created (empty), but only inside a folder that
+			// already exists, so a typo'd path cannot scatter new folders around.
 			if (!fs.existsSync(resolved)) {
-				ctx.ui.notify(`File does not exist: ${resolved}`, "error");
-				return;
+				if (!fs.existsSync(path.dirname(resolved))) {
+					ctx.ui.notify(`Folder does not exist: ${path.dirname(resolved)}`, "error");
+					return;
+				}
+				fs.writeFileSync(resolved, "", "utf-8");
 			}
 			if (!fs.statSync(resolved).isFile()) {
 				ctx.ui.notify(`Not a file: ${resolved}`, "error");
@@ -311,11 +351,7 @@ export default function mdLog(pi: ExtensionAPI) {
 			// Backfill the active branch.
 			const written = backfill(ctx);
 
-			const theme = ctx.ui.theme;
-			ctx.ui.setStatus(
-				"md-log",
-				theme.fg("accent", "🗒 ") + theme.fg("dim", path.basename(resolved)),
-			);
+			showStatus(ctx);
 			ctx.ui.notify(`Linked: ${resolved} (${written} entries backfilled)`, "success");
 		},
 	});
@@ -433,6 +469,7 @@ export default function mdLog(pi: ExtensionAPI) {
 
 		if (blocks.length > 0) {
 			try {
+				fs.mkdirSync(path.dirname(logFile), { recursive: true });
 				fs.writeFileSync(logFile, blocks.join("\n\n") + "\n", "utf-8");
 			} catch {
 				// ignore
