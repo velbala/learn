@@ -450,7 +450,7 @@ async function askSingleChoice(
 			}
 
 			function noteText(): string | undefined {
-				const t = editor.getText().trim();
+				const t = editor.getExpandedText().trim();
 				return t.length ? t : undefined;
 			}
 
@@ -637,7 +637,7 @@ async function askMultiChoice(
 			}
 
 			function noteText(): string | undefined {
-				const t = editor.getText().trim();
+				const t = editor.getExpandedText().trim();
 				return t.length ? t : undefined;
 			}
 
