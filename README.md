@@ -11,10 +11,12 @@ Built as a pi configuration: the teaching philosophy encoded in a skill, a few s
 ## What's in it
 
 - `skills/teach/` — the philosophy and the process
+- `skills/drill/` — timed, handwritten practice: you solve by hand and hand in a picture; it checks the work line by line and tracks recurring slips
 - `skills/visualize/` — adds a correct, minimal diagram to a lesson when an idea is clearer as a picture
 - `extensions/ask-user-question.ts` — the agent asks you questions through a UI popup
 - `extensions/quiz.ts` — graded questions with instant feedback (✓/✗, correct answer, explanation)
 - `extensions/md-log.ts` — link a markdown file to the session
+- `extensions/drill.ts` — `/drill`, `/done` and a countdown timer for the drill skill
 - `extensions/subagent/` — runs the subagents as headless child pi processes (no tmux needed), plus `web_search` / `web_fetch` tools for the researcher
 - `extensions/visual-tools/` — Mermaid and SVG authoring/rendering tools for the visualization subagents
 - `agents/` — `researcher`, `svg-maker`, `mermaid-maker`: the subagents the system delegates to
@@ -39,6 +41,18 @@ npm install
 The same commands work in PowerShell, Git Bash, and macOS/Linux shells. Then open pi in the project directory, log in to a model provider with `/login`, and ask it to teach you something. (Or copy the pieces you want into your existing project config.)
 
 To read lessons rendered (math, diagrams, quizzes), open the project folder as an [Obsidian](https://obsidian.md) vault and link a note to the session with `/md-log lesson.md`.
+
+## Drill mode
+
+`teach` is for understanding. `drill` is for skills you already understand and need to make fast and error-free, such as computational maths before a quiz.
+
+1. Start it: `/drill partial derivatives, in the style of quiz3/page-1.png` (name a topic, or a file with example problems).
+2. The tutor poses a problem and starts a countdown, shown in the footer.
+3. Solve it by hand. With Notability, write on the iPad and let it sync to Notability on the laptop.
+4. Take a snip of your work so it is on the clipboard (Win+Shift+S on Windows), then run `/done`. That stops the timer and sends the picture and your time. `/done path/to/work.png` sends a file instead.
+5. The tutor checks the work line by line, names the first line that went wrong, and aims the next problem at that slip.
+
+It can also run a full timed set marked under your real exam's rules. The model must accept images.
 
 ## Subagents
 
@@ -85,4 +99,6 @@ Updates for current pi (1.9):
 - The maker agents use `anthropic/claude-sonnet-5-5`.
 - `web_search` / `web_fetch` are included; upstream's researcher relied on private extensions that are not in the repository.
 
-Status: on Windows 11 with pi 1.9.1, the extensions load, both renderers produce correct PNGs, `web_search` / `web_fetch` return results, and the subagent tool finds the agents and launches child pi processes. The Brave and Tavily search paths and the macOS/Linux paths were not run.
+New in this fork: the `drill` skill and extension described above.
+
+Status: on Windows 11 with pi 1.9.1, the extensions load, both renderers produce correct PNGs, `web_search` / `web_fetch` return results, and the subagent tool finds the agents and launches child pi processes. The drill timer and `/done` hand-in (clipboard and file) work on Windows. The Brave and Tavily search paths, the macOS/Linux paths, and a full drill session with a model were not run.
