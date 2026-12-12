@@ -41,13 +41,18 @@ If the learner has a real quiz to match, mirror its rules. If it gives no partia
 5. **If it is right, say so in one line**, with the time. If the method was correct but roundabout, show the faster route in a sentence — speed is half the goal.
 6. Note anything that costs time even when correct: redundant expansion, re-deriving a standard derivative, simplifying when not required.
 
+## After the check: continue or pause
+
+- **Right:** pose the next problem and start its timer in the same turn.
+- **Wrong, or the learner was stuck / gave up / asked how to do it:** give the correction or explanation, then call `drill_timer` with `action: "review"` as the last thing in your turn and **stop**. Do not pose the next problem and do not start a timer. End with one line: "Take your time with this. Run `/next` when you're ready for the next problem." The learner needs untimed room to see what went wrong; a clock that starts while they are still reading the correction teaches them to skip it. They continue with `/next` or by saying they are ready, and they may ask questions about the correction first — answer those, call `review` again, and keep waiting.
+
 Be exact about what was wrong and never vague ("be careful with the chain rule" teaches nothing). Also never invent an error: if the work is right, it is right.
 
 ## The slip log
 
 Keep a running tally of slip types across the session, by category — for example: *treated the other variable as non-constant*, *dropped the inner derivative in a chain*, *quotient rule sign*, *product rule missing a term*, *arithmetic/copying*. After each miss, update it. Use it to steer:
 
-- **The next problem targets the most recent slip**, in a different-looking problem, until the learner gets that type right twice in a row.
+- **The next problem targets the most recent slip** (posed once the learner is ready, per the pause rule above), in a different-looking problem, until the learner gets that type right twice in a row.
 - **A slip that occurs twice is a pattern.** Stop and spend one short paragraph on why it happens and a concrete check to run before handing in ("before you finish, point at every term and ask: does this contain the variable I am differentiating by?"). If it looks like a real gap in understanding rather than a slip, say so and offer to switch to the `teach` skill for that one idea.
 - Every five problems or so, show the tally in a small table: problems done, correct, average time against the limit, and slips by type.
 

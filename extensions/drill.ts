@@ -7,6 +7,9 @@
  * learner solves each problem on paper or a tablet (for example Notability on
  * an iPad, synced to the laptop) and hands in an image of the work.
  *
+ *   /next                   After a wrong or stuck problem the tutor pauses (no
+ *                           timer) so the correction can be studied. /next
+ *                           says "ready": the next problem and timer follow.
  *   /drill [topic or file]  Start a drill session (loads the `drill` skill).
  *   /done [image path]      Hand in work: stops the timer and sends a picture
  *                           of it to the tutor together with the time taken.
@@ -335,6 +338,16 @@ async function findWorkImage(arg: string, cwd: string): Promise<WorkImage> {
 
 export default function drill(pi: ExtensionAPI) {
   let timer: Timer | undefined
+  // Set by drill_timer 'review' after a wrong or stuck problem. While it is
+  // set, 'start' is refused: the learner studies the correction for as long
+  // as they need, and anything they send (normally /next) clears it.
+  let reviewing = false
+
+  pi.on("agent_start", async (_event, ctx) => {
+    if (!reviewing) return
+    reviewing = false
+    ctx.ui.setStatus("drill", undefined)
+  })
 
   function showTimer(ctx: ExtensionContext): void {
     if (!timer) return
@@ -379,11 +392,15 @@ export default function drill(pi: ExtensionAPI) {
       "learner in the footer, and they are told when time runs out. Call drill_timer with action 'start' as the LAST " +
       "thing in the turn that poses the problem, so the clock starts when the learner can read it. The learner hands " +
       "in work with the /done command, which stops the timer by itself and reports the time taken: do not stop the " +
-      "timer yourself unless the learner gives up or asks to pause.",
+      "timer yourself unless the learner gives up or asks to pause. Call action 'review' as the last thing in a turn " +
+      "that corrects wrong work or explains a problem the learner was stuck on: it pauses the drill until the learner " +
+      "says they are ready (the /next command), and 'start' is refused until then.",
     promptSnippet: "Start or stop the learner's countdown timer for a drill problem or timed set",
     parameters: Type.Object({
-      action: Type.Union([Type.Literal("start"), Type.Literal("stop"), Type.Literal("status")], {
-        description: "'start' a new countdown (replaces any running one), 'stop' it, or report its 'status'.",
+      action: Type.Union([Type.Literal("start"), Type.Literal("stop"), Type.Literal("status"), Type.Literal("review")], {
+        description:
+          "'start' a new countdown (replaces any running one), 'stop' it, report its 'status', or 'review': pause " +
+          "after a wrong or stuck problem until the learner is ready.",
       }),
       minutes: Type.Optional(
         Type.Number({ description: "Time limit in minutes for 'start'. Fractions are fine: 2.5 is 2 min 30 s." }),
@@ -391,7 +408,29 @@ export default function drill(pi: ExtensionAPI) {
       label: Type.Optional(Type.String({ description: "Short name shown next to the clock, e.g. 'Problem 3' or 'Full quiz'." })),
     }),
     async execute(_id, params, _signal, _onUpdate, ctx) {
+      if (params.action === "review") {
+        stopTimer(ctx)
+        reviewing = true
+        ctx.ui.setStatus("drill", ctx.ui.theme.fg("warning", "⏸ Reviewing: no timer. Run /next when you are ready"))
+        return {
+          content: [
+            {
+              type: "text",
+              text:
+                "Review pause on. No timer is running. End your turn now without posing a problem: the learner " +
+                "reads the correction for as long as they need and runs /next (or says they are ready) to continue.",
+            },
+          ],
+          details: { action: "review" },
+        }
+      }
       if (params.action === "start") {
+        if (reviewing) {
+          throw new Error(
+            "drill_timer: the learner is still reviewing the last correction. Do not pose the next problem or start " +
+              "a timer in this turn. End your turn; they will run /next when they are ready.",
+          )
+        }
         const minutes = Number(params.minutes)
         if (!Number.isFinite(minutes) || minutes <= 0 || minutes > 600) {
           throw new Error("drill_timer: 'start' needs `minutes` between 0 and 600.")
@@ -459,6 +498,18 @@ export default function drill(pi: ExtensionAPI) {
       ]
       if (ctx.isIdle()) pi.sendUserMessage(content)
       else pi.sendUserMessage(content, { deliverAs: "followUp" })
+    },
+  })
+
+  pi.registerCommand("next", {
+    description: "Done reviewing the correction: get the next drill problem and start its timer",
+    handler: async (args, ctx) => {
+      const extra = (args ?? "").trim()
+      const text =
+        "I have finished looking over the correction and I am ready. Pose the next problem and start its timer." +
+        (extra ? `\n${extra}` : "")
+      if (ctx.isIdle()) pi.sendUserMessage(text)
+      else ctx.ui.notify("Wait for the current reply to finish, then run /next again.", "warning")
     },
   })
 
