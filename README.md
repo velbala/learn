@@ -49,10 +49,10 @@ To read lessons rendered (math, diagrams, quizzes), open the project folder as a
 1. Start it: `/drill partial derivatives, in the style of quiz3/page-1.png` (name a topic, or a file with example problems).
 2. The tutor poses a problem and starts a countdown, shown in the footer.
 3. Solve it by hand. With Notability, write on the iPad and let it sync to Notability on the laptop.
-4. Run `/done`. On Windows it captures the Notability window by itself (even when the window is behind others), stops the timer, and sends the picture and your time. Keep the work you want checked visible in that window.
+4. Run `/done`. On Windows it brings the Notability window forward for a few seconds so it syncs the latest strokes from the iPad, captures it, and returns focus to the terminal. It then sends the picture with your time, which is counted up to the moment you ran `/done`. Keep the work you want checked visible in that window.
 5. The tutor checks the work line by line, names the first line that went wrong, and aims the next problem at that slip.
 
-Other ways to hand in: `/done clipboard` sends an image you snipped (the default on macOS/Linux), and `/done path/to/work.png` sends a file. To capture a different app's window, set `PI_DRILL_WINDOW` to its process name. Notability has no public API and its desktop app keeps no note files on disk, which is why the hand-in is a window capture.
+Other ways to hand in: `/done clipboard` sends an image you snipped (the default on macOS/Linux), and `/done path/to/work.png` sends a file. To capture a different app's window, set `PI_DRILL_WINDOW` to its process name. `PI_DRILL_SYNC_SECONDS` sets how long the window is held in front before the capture (default 2.5; 0 captures in the background without touching focus). Notability has no public API and its desktop app keeps no note files on disk, which is why the hand-in is a window capture.
 
 It can also run a full timed set marked under your real exam's rules. The model must accept images.
 

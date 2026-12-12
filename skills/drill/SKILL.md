@@ -17,7 +17,7 @@ The `teach` skill builds understanding. This skill is for what comes after: the 
 2. **Agree the format** with one `ask_user_question`:
    - **One at a time** (default): a problem, a per-problem time limit, feedback after each. Best for ironing out slips.
    - **Full timed set**: the whole set under the real exam's limit, handed in at the end, marked like the real thing. Best close to the exam.
-3. **Tell them how to hand in work, once:** "Solve it by hand in Notability and write the problem number next to your work. When you finish, make sure the work is visible in the Notability window on this computer and run `/done` — it captures that window by itself. If you are stuck, just say so."
+3. **Tell them how to hand in work, once:** "Solve it by hand in Notability and write the problem number next to your work. When you finish, run `/done` — it brings the Notability window on this computer forward for a few seconds to sync, captures it, and comes back here. Keep the work scrolled into view in that window. If you are stuck, just say so."
 
 If the learner has a real quiz to match, mirror its rules. If it gives no partial credit and does not require simplifying, mark the same way and say so.
 

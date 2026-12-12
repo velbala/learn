@@ -14,8 +14,9 @@
  *                           order, so nothing has to be snipped by hand:
  *                             1. a capture of the note-taking app's window
  *                                (Windows; Notability by default, set
- *                                PI_DRILL_WINDOW to another process name). It
- *                                works while the window is behind others.
+ *                                PI_DRILL_WINDOW to another process name). The
+ *                                window is brought forward for a moment so
+ *                                the app syncs, then focus returns to pi.
  *                             2. an image on the clipboard
  *                             3. the newest recent screenshot file
  *                           `/done clipboard` skips the window capture.
@@ -72,7 +73,7 @@ function run(
     let stdout = ""
     child.stdout.setEncoding("utf8")
     child.stdout.on("data", (chunk: string) => (stdout += chunk))
-    const timer = setTimeout(() => child.kill(), 20_000)
+    const timer = setTimeout(() => child.kill(), 60_000)
     child.on("error", () => {
       clearTimeout(timer)
       resolve({ code: null, stdout })
@@ -103,10 +104,18 @@ function isNonEmptyFile(file: string): boolean {
 }
 
 /**
- * Capture one application's window to a PNG with PrintWindow, which renders
- * the window itself rather than copying the screen: it works while the window
- * is covered by others, and nothing else on screen ends up in the picture.
- * A minimised window is restored (without taking focus) so it has content.
+ * Capture one application's window to a PNG.
+ *
+ * Notability's desktop app only pulls new strokes from the iPad when its
+ * window is activated, so a capture of a background window can be stale. The
+ * script therefore:
+ *   1. remembers the foreground window (the terminal running pi),
+ *   2. brings the note window to the front, which triggers its sync,
+ *   3. waits DRILL_SYNC_MS, then keeps capturing until two captures in a row
+ *      are identical (the page has stopped changing), up to DRILL_MAX_MS,
+ *   4. gives focus back to the window it started from.
+ * It captures with PrintWindow, which renders the window itself rather than
+ * copying the screen, so nothing else on screen can end up in the picture.
  * Prints the window title, which for Notability is the note's name.
  */
 const CAPTURE_WINDOW_SCRIPT = `
@@ -121,7 +130,28 @@ public static class DrillWin {
   [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr hdc, uint flags);
   [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);
   [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int cmd);
+  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool BringWindowToTop(IntPtr h);
+  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, IntPtr pid);
+  [DllImport("user32.dll")] public static extern bool AttachThreadInput(uint from, uint to, bool attach);
+  [DllImport("kernel32.dll")] public static extern uint GetCurrentThreadId();
   [StructLayout(LayoutKind.Sequential)] public struct RECT { public int L, T, R, B; }
+
+  // Windows only lets the foreground thread hand focus to another window, so
+  // attach to it for the duration of the switch.
+  public static bool Activate(IntPtr h) {
+    if (h == IntPtr.Zero) return false;
+    IntPtr fg = GetForegroundWindow();
+    if (fg == h) return true;
+    uint me = GetCurrentThreadId();
+    uint fgThread = fg == IntPtr.Zero ? 0 : GetWindowThreadProcessId(fg, IntPtr.Zero);
+    bool attached = fgThread != 0 && fgThread != me && AttachThreadInput(me, fgThread, true);
+    BringWindowToTop(h);
+    SetForegroundWindow(h);
+    if (attached) AttachThreadInput(me, fgThread, false);
+    return GetForegroundWindow() == h;
+  }
 }
 "@
 [void][DrillWin]::SetProcessDPIAware()
@@ -129,28 +159,75 @@ $p = Get-Process -Name $env:DRILL_WINDOW_PROCESS -ErrorAction SilentlyContinue |
   Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1
 if (-not $p) { exit 3 }
 $h = $p.MainWindowHandle
-if ([DrillWin]::IsIconic($h)) { [void][DrillWin]::ShowWindow($h, 4); Start-Sleep -Milliseconds 900 }
-$r = New-Object DrillWin+RECT
-[void][DrillWin]::GetWindowRect($h, [ref]$r)
-$w = $r.R - $r.L; $ht = $r.B - $r.T
-if ($w -lt 50 -or $ht -lt 50) { exit 4 }
-$bmp = New-Object System.Drawing.Bitmap $w, $ht
-$g = [System.Drawing.Graphics]::FromImage($bmp)
-$hdc = $g.GetHdc()
-$ok = [DrillWin]::PrintWindow($h, $hdc, 2)
-$g.ReleaseHdc($hdc); $g.Dispose()
-if (-not $ok) { exit 5 }
-$bmp.Save($env:DRILL_IMAGE_OUT, [System.Drawing.Imaging.ImageFormat]::Png)
+
+function Get-WindowPng {
+  $r = New-Object DrillWin+RECT
+  [void][DrillWin]::GetWindowRect($h, [ref]$r)
+  $w = $r.R - $r.L; $ht = $r.B - $r.T
+  if ($w -lt 50 -or $ht -lt 50) { return $null }
+  $bmp = New-Object System.Drawing.Bitmap $w, $ht
+  $g = [System.Drawing.Graphics]::FromImage($bmp)
+  $hdc = $g.GetHdc()
+  $ok = [DrillWin]::PrintWindow($h, $hdc, 2)
+  $g.ReleaseHdc($hdc); $g.Dispose()
+  if (-not $ok) { $bmp.Dispose(); return $null }
+  $ms = New-Object System.IO.MemoryStream
+  $bmp.Save($ms, [System.Drawing.Imaging.ImageFormat]::Png)
+  $bmp.Dispose()
+  return ,$ms.ToArray()
+}
+
+$previous = [DrillWin]::GetForegroundWindow()
+$syncMs = [int]$env:DRILL_SYNC_MS
+$maxMs = [int]$env:DRILL_MAX_MS
+$png = $null
+try {
+  if ($syncMs -gt 0) {
+    if ([DrillWin]::IsIconic($h)) { [void][DrillWin]::ShowWindow($h, 9) }
+    [void][DrillWin]::Activate($h)
+    Start-Sleep -Milliseconds $syncMs
+    $clock = [System.Diagnostics.Stopwatch]::StartNew()
+    $md5 = [System.Security.Cryptography.MD5]::Create()
+    $last = ''
+    while ($true) {
+      $png = Get-WindowPng
+      if ($null -eq $png) { break }
+      $hash = [System.BitConverter]::ToString($md5.ComputeHash($png))
+      if ($hash -eq $last -or $clock.ElapsedMilliseconds -ge $maxMs) { break }
+      $last = $hash
+      Start-Sleep -Milliseconds 500
+    }
+  } else {
+    if ([DrillWin]::IsIconic($h)) { [void][DrillWin]::ShowWindow($h, 4); Start-Sleep -Milliseconds 900 }
+    $png = Get-WindowPng
+  }
+} finally {
+  if ($syncMs -gt 0 -and $previous -ne [IntPtr]::Zero -and $previous -ne $h) { [void][DrillWin]::Activate($previous) }
+}
+if ($null -eq $png) { exit 5 }
+[System.IO.File]::WriteAllBytes($env:DRILL_IMAGE_OUT, $png)
 [Console]::Out.Write($p.MainWindowTitle)
 `
+
+/** Milliseconds from an environment variable holding seconds, within bounds. */
+function secondsEnv(name: string, fallback: number, max: number): number {
+  const value = Number(process.env[name])
+  return Math.round(1000 * (Number.isFinite(value) && value >= 0 ? Math.min(value, max) : fallback))
+}
 
 /** Capture the note-taking app's window. Returns its title, or undefined. */
 async function saveAppWindowImage(outPath: string): Promise<string | undefined> {
   if (process.platform !== "win32") return undefined
   const processName = (process.env.PI_DRILL_WINDOW || "Notability").replace(/\.exe$/i, "")
+  // PI_DRILL_SYNC_SECONDS: how long to keep the note window in front before
+  // capturing, so it can sync (default 2.5; 0 captures in the background
+  // without touching focus). The capture then waits up to 6 s more for the
+  // page to stop changing.
   const { code, stdout } = await runPowerShell(CAPTURE_WINDOW_SCRIPT, {
     DRILL_WINDOW_PROCESS: processName,
     DRILL_IMAGE_OUT: outPath,
+    DRILL_SYNC_MS: String(secondsEnv("PI_DRILL_SYNC_SECONDS", 2.5, 30)),
+    DRILL_MAX_MS: "6000",
   })
   if (code !== 0 || !isNonEmptyFile(outPath)) return undefined
   return stdout.replace(/\s*\|\s*Notability\s*$/, "").trim() || processName
@@ -276,10 +353,10 @@ export default function drill(pi: ExtensionAPI) {
   }
 
   /** Stop the running timer and describe how it went. Undefined if none ran. */
-  function stopTimer(ctx: ExtensionContext): string | undefined {
+  function stopTimer(ctx: ExtensionContext, at = Date.now()): string | undefined {
     if (!timer) return undefined
     clearInterval(timer.interval)
-    const elapsed = Date.now() - timer.startedAt
+    const elapsed = at - timer.startedAt
     const over = elapsed - timer.limitMs
     const summary =
       `${timer.label}: took ${clock(elapsed)} of a ${clock(timer.limitMs)} limit` +
@@ -356,6 +433,10 @@ export default function drill(pi: ExtensionAPI) {
   pi.registerCommand("done", {
     description: "Hand in your work: captures your Notability window (or a clipboard snip, or /done <file>) and stops the timer",
     handler: async (args, ctx) => {
+      // The learner's time ends when they run /done, not when the capture
+      // (which waits for the note app to sync) has finished.
+      const handedInAt = Date.now()
+      ctx.ui.notify("Getting your work…", "info")
       let image: WorkImage
       try {
         image = await findWorkImage((args ?? "").trim(), ctx.cwd)
@@ -363,7 +444,7 @@ export default function drill(pi: ExtensionAPI) {
         ctx.ui.notify(err instanceof Error ? err.message : String(err), "error")
         return // the timer keeps running: nothing was handed in
       }
-      const timing = stopTimer(ctx)
+      const timing = stopTimer(ctx, handedInAt)
       const what = image.windowTitle
         ? `The attached image is a capture of my Notability window (note: "${image.windowTitle}"). It shows the part ` +
           "of the page that is on screen, so it can include app toolbars, printed problem text and work from earlier " +
