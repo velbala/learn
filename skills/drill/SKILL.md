@@ -17,7 +17,7 @@ The `teach` skill builds understanding. This skill is for what comes after: the 
 2. **Agree the format** with one `ask_user_question`:
    - **One at a time** (default): a problem, a per-problem time limit, feedback after each. Best for ironing out slips.
    - **Full timed set**: the whole set under the real exam's limit, handed in at the end, marked like the real thing. Best close to the exam.
-3. **Tell them how to hand in work, once:** "Solve it by hand. When you finish, take a snip of your work (Win+Shift+S on Windows) and run `/done`. If you are stuck, just say so."
+3. **Tell them how to hand in work, once:** "Solve it by hand in Notability and write the problem number next to your work. When you finish, make sure the work is visible in the Notability window on this computer and run `/done` — it captures that window by itself. If you are stuck, just say so."
 
 If the learner has a real quiz to match, mirror its rules. If it gives no partial credit and does not require simplifying, mark the same way and say so.
 
@@ -32,7 +32,7 @@ If the learner has a real quiz to match, mirror its rules. If it gives no partia
 
 ## Checking handed-in work
 
-`/done` sends you the image and the time taken. Then:
+`/done` sends you the image and the time taken. The image is usually a capture of the learner's whole Notability window: app toolbars, printed problem text and work on earlier problems can all be in it. Locate the work for the **current** problem (by its number, or as the newest handwriting). If it is not there, is cut off at an edge, or is too small to read reliably, do not guess: ask the learner to scroll or zoom so it is visible and run `/done` again — that costs them nothing on the clock you already stopped. Then:
 
 1. **Read the handwriting carefully, line by line.** If a symbol is genuinely ambiguous (a 2 that might be a z, an unclear exponent), say what you read it as or ask — never mark a line wrong on a guess about handwriting.
 2. **Check the final answer** against yours. Accept any equivalent form: unsimplified, reordered, factored differently. If the exam does not require simplifying, neither do you.

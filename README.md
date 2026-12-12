@@ -49,8 +49,10 @@ To read lessons rendered (math, diagrams, quizzes), open the project folder as a
 1. Start it: `/drill partial derivatives, in the style of quiz3/page-1.png` (name a topic, or a file with example problems).
 2. The tutor poses a problem and starts a countdown, shown in the footer.
 3. Solve it by hand. With Notability, write on the iPad and let it sync to Notability on the laptop.
-4. Take a snip of your work so it is on the clipboard (Win+Shift+S on Windows), then run `/done`. That stops the timer and sends the picture and your time. `/done path/to/work.png` sends a file instead.
+4. Run `/done`. On Windows it captures the Notability window by itself (even when the window is behind others), stops the timer, and sends the picture and your time. Keep the work you want checked visible in that window.
 5. The tutor checks the work line by line, names the first line that went wrong, and aims the next problem at that slip.
+
+Other ways to hand in: `/done clipboard` sends an image you snipped (the default on macOS/Linux), and `/done path/to/work.png` sends a file. To capture a different app's window, set `PI_DRILL_WINDOW` to its process name. Notability has no public API and its desktop app keeps no note files on disk, which is why the hand-in is a window capture.
 
 It can also run a full timed set marked under your real exam's rules. The model must accept images.
 
@@ -101,4 +103,4 @@ Updates for current pi (1.9):
 
 New in this fork: the `drill` skill and extension described above.
 
-Status: on Windows 11 with pi 1.9.1, the extensions load, both renderers produce correct PNGs, `web_search` / `web_fetch` return results, and the subagent tool finds the agents and launches child pi processes. The drill timer and `/done` hand-in (clipboard and file) work on Windows. The Brave and Tavily search paths, the macOS/Linux paths, and a full drill session with a model were not run.
+Status: on Windows 11 with pi 1.9.1, the extensions load, both renderers produce correct PNGs, `web_search` / `web_fetch` return results, and the subagent tool finds the agents and launches child pi processes. The drill timer and `/done` hand-in (Notability window capture, clipboard and file) work on Windows. The Brave and Tavily search paths, the macOS/Linux paths, and a full drill session with a model were not run.

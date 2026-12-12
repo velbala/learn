@@ -8,11 +8,17 @@
  * an iPad, synced to the laptop) and hands in an image of the work.
  *
  *   /drill [topic or file]  Start a drill session (loads the `drill` skill).
- *   /done [image path]      Hand in work: stops the timer and sends the image
- *                           to the tutor together with the time taken. With no
- *                           path, the image comes from the clipboard (take a
- *                           snip of the work first: Win+Shift+S on Windows),
- *                           or else from the newest recent screenshot file.
+ *   /done [image path]      Hand in work: stops the timer and sends a picture
+ *                           of it to the tutor together with the time taken.
+ *                           With no argument the picture is found in this
+ *                           order, so nothing has to be snipped by hand:
+ *                             1. a capture of the note-taking app's window
+ *                                (Windows; Notability by default, set
+ *                                PI_DRILL_WINDOW to another process name). It
+ *                                works while the window is behind others.
+ *                             2. an image on the clipboard
+ *                             3. the newest recent screenshot file
+ *                           `/done clipboard` skips the window capture.
  *   drill_timer (tool)      The tutor starts a countdown for a problem or a
  *                           whole set. It shows in the footer and announces
  *                           when time is up; work can still be handed in late.
@@ -52,33 +58,114 @@ function clock(ms: number): string {
 
 // ── Getting the image ────────────────────────────────────────────────────────
 
-function run(command: string, args: string[], env: Record<string, string> = {}): Promise<number | null> {
+function run(
+  command: string,
+  args: string[],
+  env: Record<string, string> = {},
+): Promise<{ code: number | null; stdout: string }> {
   return new Promise((resolve) => {
-    const child = spawn(command, args, { env: { ...process.env, ...env }, stdio: "ignore", windowsHide: true })
-    const timer = setTimeout(() => child.kill(), 15_000)
+    const child = spawn(command, args, {
+      env: { ...process.env, ...env },
+      stdio: ["ignore", "pipe", "ignore"],
+      windowsHide: true,
+    })
+    let stdout = ""
+    child.stdout.setEncoding("utf8")
+    child.stdout.on("data", (chunk: string) => (stdout += chunk))
+    const timer = setTimeout(() => child.kill(), 20_000)
     child.on("error", () => {
       clearTimeout(timer)
-      resolve(null)
+      resolve({ code: null, stdout })
     })
     child.on("close", (code) => {
       clearTimeout(timer)
-      resolve(code)
+      resolve({ code, stdout })
     })
   })
+}
+
+/**
+ * Run a PowerShell script passed as -EncodedCommand: no quoting problems, and
+ * no script file, so a restrictive execution policy does not get in the way.
+ */
+function runPowerShell(script: string, env: Record<string, string>, sta = false) {
+  const encoded = Buffer.from(`$ProgressPreference = 'SilentlyContinue'\n${script}`, "utf16le").toString("base64")
+  const args = ["-NoProfile", "-NonInteractive", ...(sta ? ["-STA"] : []), "-EncodedCommand", encoded]
+  return run("powershell.exe", args, env)
+}
+
+function isNonEmptyFile(file: string): boolean {
+  try {
+    return fs.statSync(file).size > 0
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Capture one application's window to a PNG with PrintWindow, which renders
+ * the window itself rather than copying the screen: it works while the window
+ * is covered by others, and nothing else on screen ends up in the picture.
+ * A minimised window is restored (without taking focus) so it has content.
+ * Prints the window title, which for Notability is the note's name.
+ */
+const CAPTURE_WINDOW_SCRIPT = `
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.Drawing
+Add-Type @"
+using System;
+using System.Runtime.InteropServices;
+public static class DrillWin {
+  [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
+  [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr hdc, uint flags);
+  [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);
+  [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int cmd);
+  [StructLayout(LayoutKind.Sequential)] public struct RECT { public int L, T, R, B; }
+}
+"@
+[void][DrillWin]::SetProcessDPIAware()
+$p = Get-Process -Name $env:DRILL_WINDOW_PROCESS -ErrorAction SilentlyContinue |
+  Where-Object { $_.MainWindowHandle -ne 0 } | Select-Object -First 1
+if (-not $p) { exit 3 }
+$h = $p.MainWindowHandle
+if ([DrillWin]::IsIconic($h)) { [void][DrillWin]::ShowWindow($h, 4); Start-Sleep -Milliseconds 900 }
+$r = New-Object DrillWin+RECT
+[void][DrillWin]::GetWindowRect($h, [ref]$r)
+$w = $r.R - $r.L; $ht = $r.B - $r.T
+if ($w -lt 50 -or $ht -lt 50) { exit 4 }
+$bmp = New-Object System.Drawing.Bitmap $w, $ht
+$g = [System.Drawing.Graphics]::FromImage($bmp)
+$hdc = $g.GetHdc()
+$ok = [DrillWin]::PrintWindow($h, $hdc, 2)
+$g.ReleaseHdc($hdc); $g.Dispose()
+if (-not $ok) { exit 5 }
+$bmp.Save($env:DRILL_IMAGE_OUT, [System.Drawing.Imaging.ImageFormat]::Png)
+[Console]::Out.Write($p.MainWindowTitle)
+`
+
+/** Capture the note-taking app's window. Returns its title, or undefined. */
+async function saveAppWindowImage(outPath: string): Promise<string | undefined> {
+  if (process.platform !== "win32") return undefined
+  const processName = (process.env.PI_DRILL_WINDOW || "Notability").replace(/\.exe$/i, "")
+  const { code, stdout } = await runPowerShell(CAPTURE_WINDOW_SCRIPT, {
+    DRILL_WINDOW_PROCESS: processName,
+    DRILL_IMAGE_OUT: outPath,
+  })
+  if (code !== 0 || !isNonEmptyFile(outPath)) return undefined
+  return stdout.replace(/\s*\|\s*Notability\s*$/, "").trim() || processName
 }
 
 /** Save the clipboard's image to `outPath` as PNG. False when there is none. */
 async function saveClipboardImage(outPath: string): Promise<boolean> {
   if (process.platform === "win32") {
-    // -STA: the Windows clipboard API needs a single-threaded apartment.
+    // STA: the Windows clipboard API needs a single-threaded apartment.
     const script =
-      "Add-Type -AssemblyName System.Windows.Forms, System.Drawing; " +
-      "$image = [System.Windows.Forms.Clipboard]::GetImage(); " +
-      "if ($null -eq $image) { exit 3 }; " +
+      "Add-Type -AssemblyName System.Windows.Forms, System.Drawing\n" +
+      "$image = [System.Windows.Forms.Clipboard]::GetImage()\n" +
+      "if ($null -eq $image) { exit 3 }\n" +
       "$image.Save($env:DRILL_IMAGE_OUT, [System.Drawing.Imaging.ImageFormat]::Png)"
-    await run("powershell.exe", ["-NoProfile", "-NonInteractive", "-STA", "-Command", script], {
-      DRILL_IMAGE_OUT: outPath,
-    })
+    await runPowerShell(script, { DRILL_IMAGE_OUT: outPath }, true)
   } else if (process.platform === "darwin") {
     const script =
       "set png to the clipboard as «class PNGf»\n" +
@@ -89,11 +176,7 @@ async function saveClipboardImage(outPath: string): Promise<boolean> {
     const shell = 'wl-paste --type image/png > "$DRILL_IMAGE_OUT" 2>/dev/null || xclip -selection clipboard -t image/png -o > "$DRILL_IMAGE_OUT"'
     await run("sh", ["-c", shell], { DRILL_IMAGE_OUT: outPath })
   }
-  try {
-    return fs.statSync(outPath).size > 0
-  } catch {
-    return false
-  }
+  return isNonEmptyFile(outPath)
 }
 
 /** The newest image saved to a screenshots folder in the last few minutes. */
@@ -129,7 +212,10 @@ function newestRecentScreenshot(): string | undefined {
 interface WorkImage {
   data: string
   mimeType: string
+  /** Short description for the learner, e.g. "Notability window" or a file name. */
   source: string
+  /** Set when the picture is a capture of a whole app window: the note's title. */
+  windowTitle?: string
 }
 
 function loadImageFile(file: string, source: string): WorkImage {
@@ -141,13 +227,19 @@ function loadImageFile(file: string, source: string): WorkImage {
 }
 
 async function findWorkImage(arg: string, cwd: string): Promise<WorkImage> {
-  if (arg) {
+  const clipboardOnly = /^(clip|clipboard)$/i.test(arg)
+  if (arg && !clipboardOnly) {
     const file = path.resolve(cwd, arg.replace(/^@/, "").replace(/^"(.*)"$/, "$1"))
     if (!fs.existsSync(file)) throw new Error(`No file at ${file}.`)
     return loadImageFile(file, path.basename(file))
   }
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "pi-drill-"))
   try {
+    if (!clipboardOnly) {
+      const shot = path.join(dir, "window.png")
+      const title = await saveAppWindowImage(shot)
+      if (title) return { ...loadImageFile(shot, "Notability window"), windowTitle: title }
+    }
     const clip = path.join(dir, "clipboard.png")
     if (await saveClipboardImage(clip)) return loadImageFile(clip, "clipboard")
   } finally {
@@ -156,8 +248,9 @@ async function findWorkImage(arg: string, cwd: string): Promise<WorkImage> {
   const shot = newestRecentScreenshot()
   if (shot) return loadImageFile(shot, path.basename(shot))
   throw new Error(
-    "No picture of your work found. Take a snip of it first (Win+Shift+S on Windows, Cmd+Ctrl+Shift+4 on macOS) " +
-      "so it is on the clipboard, then run /done again. Or pass a file: /done path/to/work.png",
+    "No picture of your work found. Open the note in Notability on this computer and run /done again. " +
+      "Or take a snip of it (Win+Shift+S on Windows, Cmd+Ctrl+Shift+4 on macOS) so it is on the clipboard, " +
+      "or pass a file: /done path/to/work.png",
   )
 }
 
@@ -261,7 +354,7 @@ export default function drill(pi: ExtensionAPI) {
   })
 
   pi.registerCommand("done", {
-    description: "Hand in your work: sends a picture of it (clipboard snip, or /done <file>) and stops the timer",
+    description: "Hand in your work: captures your Notability window (or a clipboard snip, or /done <file>) and stops the timer",
     handler: async (args, ctx) => {
       let image: WorkImage
       try {
@@ -271,10 +364,13 @@ export default function drill(pi: ExtensionAPI) {
         return // the timer keeps running: nothing was handed in
       }
       const timing = stopTimer(ctx)
-      const text =
-        "Here is my handwritten work for the current problem (image attached)." +
-        (timing ? `\nTiming — ${timing}.` : "") +
-        "\nCheck it line by line as the drill skill describes."
+      const what = image.windowTitle
+        ? `The attached image is a capture of my Notability window (note: "${image.windowTitle}"). It shows the part ` +
+          "of the page that is on screen, so it can include app toolbars, printed problem text and work from earlier " +
+          "problems: find the handwriting for the current problem. If that work is missing or cut off, tell me to " +
+          "scroll it into view and run /done again rather than guessing."
+        : "Here is my handwritten work for the current problem (image attached)."
+      const text = what + (timing ? `\nTiming — ${timing}.` : "") + "\nCheck it line by line as the drill skill describes."
       ctx.ui.notify(`Handed in your work (${image.source}).`, "info")
       const content = [
         { type: "text" as const, text },
