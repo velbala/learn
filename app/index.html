@@ -214,7 +214,11 @@ if (window.mermaid) {
 /** Replace finished ```mermaid blocks with the drawn diagram. */
 function drawDiagrams(element, final) {
   if (!window.mermaid) return
-  for (const code of element.querySelectorAll("pre > code.language-mermaid")) {
+  const starts = /^\s*(graph|flowchart|sequenceDiagram|classDiagram|stateDiagram(-v2)?|erDiagram|mindmap|timeline|gantt|pie|journey|quadrantChart)\b/
+  for (const code of element.querySelectorAll("pre > code")) {
+    // Tagged ```mermaid, or an untagged block that plainly is a diagram.
+    const tagged = code.classList.contains("language-mermaid")
+    if (!tagged && (code.className || !starts.test(code.textContent))) continue
     // Mermaid reads a label that starts "1. " or "- " as a markdown list and
     // refuses to draw it. A non-breaking space keeps the text and avoids that.
     const source = code.textContent
