@@ -64,7 +64,7 @@ On Windows you can double-click `.pi\app\study.cmd` instead. The page opens at `
 - **Keep this message out of my notes file** sends the tutor something without writing it to the Obsidian log.
 - **Notes** are still written to `lessons/` for Obsidian; the page shows the file name.
 
-The page loads KaTeX, marked, DOMPurify and pdf.js from the jsDelivr CDN, so it needs an internet connection. The server listens on 127.0.0.1 only and rejects requests from other origins. Set `PI_STUDY_PORT` to change the port.
+The page loads KaTeX, marked, DOMPurify, Mermaid and pdf.js from the jsDelivr CDN, so it needs an internet connection. The server listens on 127.0.0.1 only and rejects requests from other origins. Set `PI_STUDY_PORT` to change the port.
 
 ## Drill mode
 

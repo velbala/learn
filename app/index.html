@@ -8,6 +8,7 @@
 <script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/dompurify@3.1.6/dist/purify.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/mermaid@11.4.1/dist/mermaid.min.js"></script>
 <style>
   :root {
     --bg: #f6f5f1; --panel: #ffffff; --ink: #1d1d1b; --muted: #6b6a65; --line: #e0ded6;
@@ -69,6 +70,8 @@
   .md blockquote.success { border-color: var(--good); background: var(--good-bg); }
   .md blockquote.warning, .md blockquote.tip { border-color: var(--warn); background: var(--warn-bg); }
   .md .callout-title { font-weight: 700; margin: 8px 0 0; }
+  .md .diagram { margin: 14px 0; text-align: center; overflow-x: auto; }
+  .md .diagram svg { max-width: 100%; height: auto; }
   .md .katex-display { overflow-x: auto; overflow-y: hidden; padding: 4px 0; }
   .chip { align-self: flex-start; font-size: 13px; color: var(--muted); }
   .notice { align-self: center; font-size: 13px; color: var(--muted); text-align: center; }
@@ -196,8 +199,51 @@ function renderMarkdown(source, inline = false) {
   return html
 }
 
-function fillMarkdown(element, source, inline = false) {
+// ── Diagrams ─────────────────────────────────────────────────────────────────
+
+const diagramCache = new Map() // mermaid source -> svg, so re-renders do not flicker
+let diagramCounter = 0
+if (window.mermaid) {
+  mermaid.initialize({
+    startOnLoad: false,
+    securityLevel: "strict",
+    theme: matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "neutral",
+  })
+}
+
+/** Replace finished ```mermaid blocks with the drawn diagram. */
+function drawDiagrams(element, final) {
+  if (!window.mermaid) return
+  for (const code of element.querySelectorAll("pre > code.language-mermaid")) {
+    // Mermaid reads a label that starts "1. " or "- " as a markdown list and
+    // refuses to draw it. A non-breaking space keeps the text and avoids that.
+    const source = code.textContent
+      .trim()
+      .replace(/(["\[({|]\s*)(\d+\.|[-*+])[ \t]+(?=\S)/g, "$1$2\u00A0")
+    const holder = document.createElement("div")
+    holder.className = "diagram"
+    if (diagramCache.has(source)) {
+      holder.innerHTML = diagramCache.get(source)
+      code.parentElement.replaceWith(holder)
+    } else if (final) {
+      // Only draw once the message is complete: half a diagram is a syntax error.
+      const pre = code.parentElement
+      const id = `diagram-${++diagramCounter}`
+      mermaid
+        .render(id, source)
+        .then(({ svg }) => {
+          diagramCache.set(source, svg)
+          holder.innerHTML = svg
+          if (pre.isConnected) pre.replaceWith(holder)
+        })
+        .catch(() => document.getElementById(`d${id}`)?.remove()) // leave the code visible
+    }
+  }
+}
+
+function fillMarkdown(element, source, inline = false, final = true) {
   element.innerHTML = renderMarkdown(source, inline)
+  if (!inline) drawDiagrams(element, final)
   // Lesson diagrams are files in the study folder.
   for (const img of element.querySelectorAll("img")) {
     const src = img.getAttribute("src") || ""
@@ -631,7 +677,7 @@ function handleEvent(event) {
           renderQueued = false
           if (!streaming) return
           const stick = nearBottom()
-          fillMarkdown(streaming.body, streaming.pendingText)
+          fillMarkdown(streaming.body, streaming.pendingText, false, false)
           if (stick) scroller.scrollTop = scroller.scrollHeight
         }, 60)
       }
