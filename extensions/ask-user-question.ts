@@ -538,6 +538,46 @@ async function askMultiChoice(
 	});
 }
 
+// Outside the terminal UI (RPC mode, e.g. the web study page in app/) the
+// custom components above cannot be drawn. The question is handed to the host
+// as a JSON spec in the title of a plain input dialog, and the host answers
+// with JSON: {"indices":[1-based], "other":string}.
+const HOST_UI_PREFIX = "pi-learn-ui:";
+
+async function askViaHost(
+	ctx: any,
+	question: string,
+	context: string | undefined,
+	multi: boolean,
+	options: AskOption[],
+): Promise<AskAnswer[] | null> {
+	const spec = {
+		kind: "ask",
+		question,
+		context,
+		multi,
+		otherLabel: getOtherLabel(options),
+		options: options.map((o, i) => ({ index: i + 1, label: o.label, description: o.description })),
+	};
+	const raw = await ctx.ui.input(HOST_UI_PREFIX + JSON.stringify(spec));
+	if (raw === undefined || raw === null) return null;
+	let reply: any;
+	try {
+		reply = JSON.parse(raw);
+	} catch {
+		return null;
+	}
+	const answers: AskAnswer[] = [];
+	const indices: number[] = Array.isArray(reply?.indices) ? reply.indices : [];
+	for (const index of [...new Set(indices)].sort((a, b) => a - b)) {
+		const option = options[index - 1];
+		if (option) answers.push({ type: "option", label: option.label, value: option.value, index } as AskAnswer);
+	}
+	const other = typeof reply?.other === "string" ? reply.other.trim() : "";
+	if (other) answers.push({ type: "other", label: other, value: other } as AskAnswer);
+	return answers.length > 0 ? answers : null;
+}
+
 // Shared UI mutex. ctx.ui.custom()/editor can only handle one active call at
 // a time, so ALL pop-up-style tools (ask_user_question, quiz, ...) must
 // serialize against each other, not just against themselves. We stash one
@@ -607,6 +647,14 @@ export default function askUserQuestion(pi: ExtensionAPI) {
 					return buildResult(params.question, context, mode, [
 						{ type: "text", label: answer.trim(), value: answer.trim() },
 					]);
+				}
+
+				if (ctx.mode && ctx.mode !== "tui") {
+					const answers = await askViaHost(ctx, params.question, context, mode === "multi-select", options);
+					if (!answers) {
+						return cancelledResult(params.question, mode, context);
+					}
+					return buildResult(params.question, context, mode, mode === "single-select" ? [answers[0]] : answers);
 				}
 
 				if (mode === "single-select") {

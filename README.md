@@ -15,6 +15,8 @@ Built as a pi configuration: the teaching philosophy encoded in a skill, a few s
 - `skills/visualize/` — adds a correct, minimal diagram to a lesson when an idea is clearer as a picture
 - `extensions/ask-user-question.ts` — the agent asks you questions through a UI popup
 - `extensions/quiz.ts` — graded questions with instant feedback (✓/✗, correct answer, explanation)
+- `app/` — the web study page and its local server
+- `extensions/progress.ts` — `study_progress` tool: how much of the session's material is done
 - `extensions/md-log.ts` — link a markdown file to the session
 - `extensions/drill.ts` — `/drill`, `/done` and a countdown timer for the drill skill
 - `extensions/subagent/` — runs the subagents as headless child pi processes (no tmux needed), plus `web_search` / `web_fetch` tools for the researcher
@@ -41,6 +43,28 @@ npm install
 The same commands work in PowerShell, Git Bash, and macOS/Linux shells. Then open pi in the project directory, log in to a model provider with `/login`, and ask it to teach you something. (Or copy the pieces you want into your existing project config.)
 
 To read lessons rendered (math, diagrams, quizzes), open the project folder as an [Obsidian](https://obsidian.md) vault and open the session's note. Every new session (starting pi, or `/new`) logs to its own file, `lessons/<date> <time>.md`; the footer shows its name. `/md-log some-note.md` switches the session to a file you choose, creating it if needed, and `/md-unlog` stops logging.
+
+## Study page (instead of the terminal)
+
+`app/` is a web page that replaces the terminal while you study. pi runs underneath; the page shows the lesson with rendered maths and gives you buttons for everything.
+
+Start it from the folder you study in (the one that contains `.pi/`):
+
+```
+node .pi/app/server.mjs
+```
+
+On Windows you can double-click `.pi\app\study.cmd` instead. The page opens at `http://127.0.0.1:4317`. Keep the server window open while you study.
+
+- **Start:** type a topic and press *Teach me this* or *Drill me on this*. *Import a PDF* converts lecture notes or a problem sheet into page images the tutor can read.
+- **Quizzes and questions** appear as cards with answer buttons and a box for your thinking.
+- **Timer and progress** sit in the top bar: the drill countdown, and a bar showing how much of the session's material is done.
+- **Hand in my work / Next problem / I'm stuck** replace `/done`, `/next` and typing "stuck".
+- **That's not why I got it wrong** on any tutor message lets you correct its diagnosis; it re-checks and updates the slip log.
+- **Keep this message out of my notes file** sends the tutor something without writing it to the Obsidian log.
+- **Notes** are still written to `lessons/` for Obsidian; the page shows the file name.
+
+The page loads KaTeX, marked, DOMPurify and pdf.js from the jsDelivr CDN, so it needs an internet connection. The server listens on 127.0.0.1 only and rejects requests from other origins. Set `PI_STUDY_PORT` to change the port.
 
 ## Drill mode
 

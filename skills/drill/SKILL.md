@@ -21,6 +21,24 @@ The `teach` skill builds understanding. This skill is for what comes after: the 
 
 If the learner has a real quiz to match, mirror its rules. If it gives no partial credit and does not require simplifying, mark the same way and say so.
 
+## Showing progress
+
+The learner cannot see how much is left the way they can with a stack of slides, and that is frustrating. Once you know the set of problems (or problem types) for the session, call `study_progress` with `total` = how many there are and `done: 0`. After each one the learner gets right, call it again with the new `done` and the name of the next one in `current`. A problem that was wrong or skipped is not done until they get one of that type right. If the set changes (parts skipped, extra problems added for a slip), send the new `total`.
+
+## Corrections
+
+Put every correction in one callout so it stands out in the notes and on the study page, titled with the problem and the slip:
+
+```
+> [!failure] Problem 4 — chain rule: added the inner derivative instead of multiplying
+> **Your line 3:** ...
+> **What went wrong:** ...
+> **Corrected step:** ...
+> **Answer:** ...
+```
+
+The learner can reply that your diagnosis is wrong ("that's not why I got it wrong"). Take it seriously: they know what was in their head. Re-read their work with their explanation in mind. If it fits, say so, fix the slip log to the real slip, and aim the next problem at that instead. If their page clearly shows otherwise, point at the exact line. Either way, do not start a timer in that turn.
+
 ## Posing a problem
 
 - Write **new problems in the style of the source**, not the source's own problems — unless the learner asks to do the actual sheet. Vary the surface (different functions, constants, variable names) while keeping the structure that makes each type hard.

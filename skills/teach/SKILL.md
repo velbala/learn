@@ -144,3 +144,7 @@ Everything written in a session is rendered to him through Obsidian, which rende
 - Centered display math: `$$` fenced on its own lines, e.g. `$$\n f(x) \n$$`
 
 If LaTeX can be used, it should be. Write $f(x) = x^2$, not `f(x) = x^2`.
+
+## Showing progress
+
+The learner cannot see how much is left the way they can with a stack of lecture slides, and not knowing is frustrating. As soon as the plan is agreed, call `study_progress` with `total` = the number of units in the plan (the concepts you will teach, or the sections of their notes) and `done: 0`. Each time a unit is finished — the learner has shown they understand it, not merely been told — call it again with the new `done`, and name the next unit in `current`. If the plan grows or shrinks, send the new `total`. Do not also recite the count in your messages; the learner sees a progress bar.

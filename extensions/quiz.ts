@@ -846,6 +846,47 @@ function sortAnswers(answers: OptionAnswer[]): OptionAnswer[] {
 	return [...answers].sort((a, b) => a.index - b.index);
 }
 
+// Outside the terminal UI (RPC mode, e.g. the web study page in app/) the
+// custom components above cannot be drawn. The question is handed to the host
+// as a JSON spec in the title of a plain input dialog, and the host answers
+// with JSON: {"indices":[1-based], "dontKnow":bool, "note":string}. The spec
+// never contains the correct answer or the explanation.
+const HOST_UI_PREFIX = "pi-learn-ui:";
+
+async function askViaHost(
+	ctx: any,
+	question: string,
+	context: string | undefined,
+	mode: QuizMode,
+	options: QuizOption[],
+): Promise<QuizResponse | null> {
+	const spec = {
+		kind: "quiz",
+		question,
+		context,
+		multi: mode === "multi-select",
+		options: options.map((o, i) => ({ index: i + 1, label: o.label, description: o.description })),
+	};
+	const raw = await ctx.ui.input(HOST_UI_PREFIX + JSON.stringify(spec));
+	if (raw === undefined || raw === null) return null;
+	let reply: any;
+	try {
+		reply = JSON.parse(raw);
+	} catch {
+		return null;
+	}
+	const note = typeof reply?.note === "string" && reply.note.trim() ? reply.note.trim() : undefined;
+	if (reply?.dontKnow) return { dontKnow: true, note, answers: [] };
+	const indices: number[] = Array.isArray(reply?.indices) ? reply.indices : [];
+	const answers: OptionAnswer[] = [];
+	for (const index of [...new Set(indices)].sort((a, b) => a - b)) {
+		const option = options[index - 1];
+		if (option) answers.push({ label: option.label, value: option.value, index });
+	}
+	if (answers.length === 0) return null;
+	return { dontKnow: false, note, answers: mode === "single-select" ? answers.slice(0, 1) : answers };
+}
+
 // Shared UI mutex. ctx.ui.custom()/editor can only handle one active call at
 // a time, so ALL pop-up-style tools (quiz, ask_user_question, ...) must
 // serialize against each other, not just against themselves. We stash one
@@ -958,7 +999,9 @@ export default function quiz(pi: ExtensionAPI) {
 
 			return withUILock(async () => {
 				const response =
-					mode === "single-select"
+					ctx.mode && ctx.mode !== "tui"
+						? await askViaHost(ctx, params.question, context, mode, options)
+						: mode === "single-select"
 						? await askSingleChoice(ctx, params.question, context, options, correctIndices, explanation)
 						: await askMultiChoice(ctx, params.question, context, options, correctIndices, explanation);
 				if (!response) {

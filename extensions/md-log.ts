@@ -246,7 +246,8 @@ export default function mdLog(pi: ExtensionAPI) {
 					? msg.content.filter((c: any) => c.type === "text").map((c: any) => c.text).join("\n")
 					: "";
 			const trimmed = stripSkillBlocks(text.trim());
-			if (!trimmed) return;
+			// Messages sent with "keep out of my notes" on the study page.
+			if (!trimmed || trimmed.startsWith("🔒")) return;
 			await withLock(() => appendToFile(userBlock(trimmed)));
 			return;
 		}
@@ -420,7 +421,7 @@ export default function mdLog(pi: ExtensionAPI) {
 						? msg.content.filter((c: any) => c.type === "text").map((c: any) => c.text).join("\n")
 						: "";
 				const trimmed = stripSkillBlocks(text.trim());
-				if (trimmed) blocks.push(userBlock(trimmed));
+				if (trimmed && !trimmed.startsWith("🔒")) blocks.push(userBlock(trimmed));
 				continue;
 			}
 

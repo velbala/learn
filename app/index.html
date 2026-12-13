@@ -1,0 +1,803 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Study</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+<script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/dompurify@3.1.6/dist/purify.min.js"></script>
+<style>
+  :root {
+    --bg: #f6f5f1; --panel: #ffffff; --ink: #1d1d1b; --muted: #6b6a65; --line: #e0ded6;
+    --accent: #2f5fd0; --accent-ink: #ffffff; --good: #1e7a46; --good-bg: #e6f4ea;
+    --bad: #b3261e; --bad-bg: #fbe9e7; --warn: #8a5a00; --warn-bg: #fdf3d8; --user-bg: #e8eefc;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #17181a; --panel: #212326; --ink: #e9e8e4; --muted: #9c9b95; --line: #35373b;
+      --accent: #7ea2ff; --accent-ink: #10131a; --good: #6fcf97; --good-bg: #1c3326;
+      --bad: #ff8a80; --bad-bg: #3a1f1d; --warn: #f2c14e; --warn-bg: #3a3017; --user-bg: #26304a;
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.55 system-ui, "Segoe UI", sans-serif; display: flex; flex-direction: column; }
+  button { font: inherit; cursor: pointer; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); color: var(--ink); padding: 8px 14px; }
+  button:hover:not(:disabled) { border-color: var(--accent); }
+  button:disabled { opacity: .45; cursor: default; }
+  button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
+  button.quiet { border-color: transparent; background: none; color: var(--muted); padding: 4px 8px; font-size: 13px; }
+  button.quiet:hover { color: var(--accent); }
+  textarea, input[type=text] { font: inherit; color: var(--ink); background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 9px 11px; width: 100%; resize: vertical; }
+  textarea:focus, input:focus, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+  header { display: flex; align-items: center; gap: 12px; padding: 10px 18px; border-bottom: 1px solid var(--line); background: var(--panel); }
+  header h1 { font-size: 16px; margin: 0; font-weight: 650; }
+  #logfile { color: var(--muted); font-size: 13px; }
+  #progress { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; margin-left: 8px; }
+  #progress[hidden] { display: none; }
+  #progressBar { flex: 0 1 220px; height: 10px; background: var(--line); border-radius: 5px; overflow: hidden; }
+  #progressFill { height: 100%; width: 0; background: var(--good); border-radius: 5px; transition: width .4s; }
+  #progressText { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #timer { margin-left: auto; font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; padding: 2px 12px; border-radius: 8px; }
+  #timer.running { background: var(--user-bg); }
+  #timer.over { background: var(--bad-bg); color: var(--bad); }
+  #timer.review { background: var(--warn-bg); color: var(--warn); font-size: 15px; font-weight: 600; }
+
+  main { flex: 1; overflow-y: auto; padding: 22px 18px 30px; }
+  #feed { max-width: 820px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
+  .msg { overflow-wrap: anywhere; }
+  .msg.user { align-self: flex-end; max-width: 85%; background: var(--user-bg); border-radius: 12px; padding: 9px 14px; white-space: pre-wrap; }
+  .msg.user.private { border: 1px dashed var(--muted); }
+  .msg.user img { display: block; max-width: 340px; max-height: 240px; border-radius: 8px; margin-top: 6px; border: 1px solid var(--line); cursor: zoom-in; }
+  .msg.user img.big { max-width: 100%; max-height: none; cursor: zoom-out; }
+  .tag { font-size: 12px; color: var(--muted); display: block; margin-bottom: 2px; }
+  .msg.tutor { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 4px 18px; }
+  .msg.tutor .tools { display: flex; justify-content: flex-end; margin: -4px -10px 2px; }
+  .md p { margin: 12px 0; }
+  .md h1, .md h2, .md h3 { margin: 18px 0 8px; line-height: 1.3; }
+  .md h1 { font-size: 21px; } .md h2 { font-size: 18px; } .md h3 { font-size: 16px; }
+  .md pre { background: var(--bg); padding: 12px; border-radius: 8px; overflow-x: auto; font-size: 14px; }
+  .md code { font-family: Consolas, ui-monospace, monospace; font-size: .92em; }
+  .md table { border-collapse: collapse; margin: 12px 0; display: block; overflow-x: auto; }
+  .md th, .md td { border: 1px solid var(--line); padding: 6px 12px; text-align: left; }
+  .md img { max-width: 100%; border-radius: 8px; }
+  .md blockquote { margin: 12px 0; padding: 4px 14px; border-left: 4px solid var(--line); background: var(--bg); border-radius: 0 8px 8px 0; }
+  .md blockquote.failure { border-color: var(--bad); background: var(--bad-bg); }
+  .md blockquote.success { border-color: var(--good); background: var(--good-bg); }
+  .md blockquote.warning, .md blockquote.tip { border-color: var(--warn); background: var(--warn-bg); }
+  .md .callout-title { font-weight: 700; margin: 8px 0 0; }
+  .md .katex-display { overflow-x: auto; overflow-y: hidden; padding: 4px 0; }
+  .chip { align-self: flex-start; font-size: 13px; color: var(--muted); }
+  .notice { align-self: center; font-size: 13px; color: var(--muted); text-align: center; }
+  .notice.error { color: var(--bad); }
+
+  .card { background: var(--panel); border: 2px solid var(--accent); border-radius: 12px; padding: 14px 18px; }
+  .card.done { border-color: var(--line); border-width: 1px; }
+  .card.correct { border-color: var(--good); } .card.wrong { border-color: var(--bad); }
+  .card .q { font-weight: 600; }
+  .card .context { color: var(--muted); }
+  .options { display: flex; flex-direction: column; gap: 8px; margin: 12px 0; }
+  .option { text-align: left; padding: 10px 14px; display: flex; gap: 10px; align-items: baseline; }
+  .option .n { color: var(--muted); font-size: 13px; min-width: 16px; }
+  .option.chosen { border-color: var(--accent); background: var(--user-bg); }
+  .option.right { border-color: var(--good); background: var(--good-bg); }
+  .option.wrongpick { border-color: var(--bad); background: var(--bad-bg); }
+  .option .desc { display: block; color: var(--muted); font-size: 14px; }
+  .option p { margin: 0; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .verdict { font-weight: 700; margin-top: 10px; }
+  .verdict.correct { color: var(--good); } .verdict.wrong { color: var(--bad); }
+  .card label.small { font-size: 13px; color: var(--muted); display: block; margin: 8px 0 4px; }
+
+  #start { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 18px; }
+  #start h2 { margin: 0 0 4px; font-size: 18px; }
+  #start p { margin: 0 0 12px; color: var(--muted); }
+  #importStatus { font-size: 13px; color: var(--muted); }
+
+  footer { border-top: 1px solid var(--line); background: var(--panel); padding: 10px 18px 14px; }
+  #dock { max-width: 820px; margin: 0 auto; display: flex; flex-direction: column; gap: 8px; }
+  #actions button { padding: 9px 16px; }
+  #composer { display: flex; gap: 8px; align-items: flex-end; }
+  #composer textarea { min-height: 44px; max-height: 200px; }
+  #private-row { font-size: 13px; color: var(--muted); display: flex; gap: 6px; align-items: center; }
+  #toasts { position: fixed; right: 16px; top: 60px; display: flex; flex-direction: column; gap: 8px; z-index: 5; max-width: 380px; }
+  .toast { background: var(--panel); border: 1px solid var(--line); border-left: 4px solid var(--accent); border-radius: 8px; padding: 9px 13px; font-size: 14px; box-shadow: 0 4px 14px rgba(0,0,0,.15); }
+  .toast.warning { border-left-color: var(--warn); } .toast.error { border-left-color: var(--bad); }
+  #working { font-size: 13px; color: var(--muted); min-height: 18px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Study</h1>
+  <span id="logfile"></span>
+  <div id="progress" hidden title="How much of this session's material you have finished">
+    <div id="progressBar"><div id="progressFill"></div></div>
+    <span id="progressText"></span>
+  </div>
+  <div id="timer" aria-live="off"></div>
+  <button id="newSession" class="quiet" title="Start a fresh session with a new notes file">New session</button>
+</header>
+
+<main id="scroller">
+  <div id="feed">
+    <section id="start" hidden>
+      <h2>What do you want to study?</h2>
+      <p>Name a topic. To study from a PDF (lecture notes, a practice quiz, homework), import it first.</p>
+      <textarea id="topic" rows="3" placeholder="e.g. Hypothesis tests for a population mean, STAT 3450 Section 6.1. This is new to me."></textarea>
+      <div class="row" style="margin-top:10px">
+        <button id="teach" class="primary" title="Finds what you already know, then teaches the gaps">Teach me this</button>
+        <button id="drill" title="Timed practice on handwritten work, for things you already understand">Drill me on this</button>
+        <button id="importBtn">Import a PDF…</button>
+        <input id="pdfInput" type="file" accept="application/pdf,.pdf" hidden>
+        <span id="importStatus"></span>
+      </div>
+    </section>
+  </div>
+</main>
+
+<footer>
+  <div id="dock">
+    <div id="working"></div>
+    <div id="actions" class="row">
+      <button id="done" class="primary" title="Captures your Notability window and stops the timer">Hand in my work</button>
+      <button id="next" title="After reviewing a correction: next problem and timer">Next problem</button>
+      <button id="stuck" title="Stops the timer and explains the method">I'm stuck</button>
+      <button id="stop" hidden>Stop</button>
+    </div>
+    <div id="composer">
+      <textarea id="input" rows="1" placeholder="Ask a question or tell the tutor something…  (Enter sends, Shift+Enter for a new line)"></textarea>
+      <button id="send" class="primary">Send</button>
+    </div>
+    <label id="private-row"><input type="checkbox" id="private"> Keep this message out of my notes file</label>
+  </div>
+</footer>
+<div id="toasts"></div>
+
+<script>
+"use strict"
+const $ = (id) => document.getElementById(id)
+const feed = $("feed"), scroller = $("scroller")
+const PRIVATE_MARK = "🔒 "
+const HOST_UI_PREFIX = "pi-learn-ui:"
+
+// ── Rendering markdown with maths ────────────────────────────────────────────
+
+function escapeHtml(text) {
+  return text.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c])
+}
+
+function renderMarkdown(source, inline = false) {
+  if (!window.marked || !window.DOMPurify) return `<p>${escapeHtml(source)}</p>`
+  // Keep code away from the maths pass, and maths away from the markdown pass.
+  const code = [], math = []
+  let text = String(source).replace(/```[\s\S]*?(?:```|$)|`[^`\n]+`/g, (m) => `\uE000C${code.push(m) - 1}\uE001`)
+  text = text.replace(
+    /\$\$([\s\S]+?)\$\$|\\\[([\s\S]+?)\\\]|\\\(([\s\S]+?)\\\)|(?<![\\$\w])\$(?![\s$])([^$\n]+?)(?<![\s\\])\$(?!\d)/g,
+    (m, a, b, c, d) => {
+      const display = a !== undefined || b !== undefined
+      return `\uE000M${math.push({ tex: a ?? b ?? c ?? d, display }) - 1}\uE001`
+    },
+  )
+  text = text.replace(/\uE000C(\d+)\uE001/g, (m, i) => code[i])
+  text = text.replace(/!\[\[([^\]|]+)(?:\|[^\]]*)?\]\]/g, (m, file) => `![](${encodeURI(file.trim())})`)
+  let html = inline ? marked.parseInline(text) : marked.parse(text, { breaks: true })
+  html = DOMPurify.sanitize(html)
+  html = html.replace(/\uE000M(\d+)\uE001/g, (m, i) => {
+    const item = math[i]
+    try {
+      return katex.renderToString(item.tex, { displayMode: item.display, throwOnError: false })
+    } catch {
+      return escapeHtml(item.tex)
+    }
+  })
+  return html
+}
+
+function fillMarkdown(element, source, inline = false) {
+  element.innerHTML = renderMarkdown(source, inline)
+  // Lesson diagrams are files in the study folder.
+  for (const img of element.querySelectorAll("img")) {
+    const src = img.getAttribute("src") || ""
+    if (!/^(https?:|data:|\/file\?)/.test(src)) img.src = `/file?path=${encodeURIComponent(decodeURI(src))}`
+  }
+  // Obsidian callouts: > [!failure] Title
+  for (const quote of element.querySelectorAll("blockquote")) {
+    const first = quote.querySelector("p")
+    const match = first && /^\[!(\w+)\][+-]?\s*(.*?)(?:<br>|\n|$)/.exec(first.innerHTML)
+    if (!match) continue
+    const kind = match[1].toLowerCase()
+    quote.classList.add({ failure: "failure", danger: "failure", error: "failure", bug: "failure", success: "success", check: "success", done: "success", warning: "warning", caution: "warning", tip: "tip", hint: "tip" }[kind] || "note")
+    first.innerHTML = `<span class="callout-title">${match[2] || kind}</span><br>` + first.innerHTML.slice(match[0].length)
+  }
+}
+
+// ── Talking to the server ────────────────────────────────────────────────────
+
+let requestCounter = 0
+const waiting = new Map()
+
+async function post(path, body, raw) {
+  const response = await fetch(path, {
+    method: "POST",
+    headers: { "X-Study": "1", ...(raw ? {} : { "Content-Type": "application/json" }) },
+    body: raw ? body : JSON.stringify(body ?? {}),
+  })
+  if (!response.ok) throw new Error((await response.json().catch(() => ({}))).error || `HTTP ${response.status}`)
+  return response.json()
+}
+
+/** Send an RPC command and wait for pi's response to it. */
+function rpc(command) {
+  const id = `web-${++requestCounter}`
+  return new Promise((resolve, reject) => {
+    waiting.set(id, { resolve, reject })
+    post("/send", { ...command, id }).catch((error) => {
+      waiting.delete(id)
+      reject(error)
+    })
+  })
+}
+
+function answerDialog(id, payload) {
+  return post("/send", { type: "extension_ui_response", id, ...payload }).catch((error) => toast(error.message, "error"))
+}
+
+// ── Feed helpers ─────────────────────────────────────────────────────────────
+
+function nearBottom() {
+  return scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 160
+}
+function append(element, forceScroll = false) {
+  const stick = forceScroll || nearBottom()
+  feed.appendChild(element)
+  if (stick) scroller.scrollTop = scroller.scrollHeight
+  $("start").hidden = true
+  return element
+}
+function el(tag, className, text) {
+  const node = document.createElement(tag)
+  if (className) node.className = className
+  if (text !== undefined) node.textContent = text
+  return node
+}
+function toast(message, kind = "info") {
+  const node = el("div", `toast ${kind}`, message)
+  $("toasts").appendChild(node)
+  setTimeout(() => node.remove(), kind === "error" ? 9000 : 5000)
+}
+function notice(message, kind = "") {
+  return append(el("div", `notice ${kind}`, message))
+}
+function stripAnsi(text) {
+  return String(text ?? "").replace(/\u001b\[[0-9;]*m/g, "")
+}
+
+function userText(content) {
+  const text = typeof content === "string" ? content : (content || []).filter((c) => c.type === "text").map((c) => c.text).join("\n")
+  // A loaded skill arrives as its whole SKILL.md; show only that it was loaded.
+  return text.replace(/<skill\b([^>]*)>[\s\S]*?<\/skill>/g, (m, attrs) => `(started ${/name="([^"]+)"/.exec(attrs)?.[1] ?? "a skill"})`).trim()
+}
+
+function addUserMessage(content) {
+  let text = userText(content)
+  const images = Array.isArray(content) ? content.filter((c) => c.type === "image" && c.data) : []
+  if (!text && images.length === 0) return
+  const node = el("div", "msg user")
+  if (text.startsWith(PRIVATE_MARK)) {
+    node.classList.add("private")
+    node.appendChild(el("span", "tag", "Not saved to your notes"))
+    text = text.slice(PRIVATE_MARK.length)
+  }
+  node.appendChild(document.createTextNode(text))
+  for (const image of images) {
+    const img = el("img")
+    img.src = `data:${image.mimeType || "image/png"};base64,${image.data}`
+    img.alt = "The picture of your work that was handed in"
+    img.addEventListener("click", () => img.classList.toggle("big"))
+    node.appendChild(img)
+  }
+  append(node, true)
+}
+
+function assistantText(message) {
+  return (message?.content || []).filter((c) => c.type === "text").map((c) => c.text.trim()).filter(Boolean).join("\n\n")
+}
+
+function addTutorMessage(text) {
+  const node = el("div", "msg tutor")
+  const tools = el("div", "tools")
+  const disagree = el("button", "quiet", "That's not why I got it wrong")
+  disagree.title = "Tell the tutor what actually went wrong, so the slip log and next problem follow the real mistake"
+  disagree.addEventListener("click", () => openDisagree(node, disagree))
+  tools.appendChild(disagree)
+  const body = el("div", "md")
+  node.append(tools, body)
+  node.body = body
+  if (text) fillMarkdown(body, text)
+  return append(node)
+}
+
+function openDisagree(messageNode, button) {
+  if (messageNode.querySelector(".disagree")) return
+  const box = el("div", "disagree")
+  const area = el("textarea")
+  area.rows = 2
+  area.placeholder = "What actually went wrong? e.g. I knew the rule, I just copied the exponent wrong from the line above."
+  const row = el("div", "row")
+  row.style.margin = "8px 0 12px"
+  const send = el("button", "primary", "Tell the tutor")
+  const cancel = el("button", "", "Cancel")
+  row.append(send, cancel)
+  box.append(area, row)
+  messageNode.appendChild(box)
+  area.focus()
+  cancel.addEventListener("click", () => box.remove())
+  send.addEventListener("click", () => {
+    const reason = area.value.trim()
+    if (!reason) return area.focus()
+    box.remove()
+    sendPrompt(
+      "About your correction: that is not why I got it wrong. What actually happened: " + reason +
+      "\nRe-check my work with that in mind. If I am right, fix the slip log to show the real slip and aim the next problem at it. " +
+      "If you still think your diagnosis is correct, show me exactly where on my page you see it. " +
+      "Do not start a timer: I will ask for the next problem when I am ready.",
+    )
+  })
+}
+
+// ── Quiz and question cards ──────────────────────────────────────────────────
+
+let lastQuizCard = null
+
+/** A live card for a quiz or question the tutor is waiting on. */
+function addQuestionCard(request, spec) {
+  const isQuiz = spec.kind === "quiz"
+  const card = el("div", "card")
+  const question = el("div", "q md")
+  fillMarkdown(question, spec.question)
+  card.appendChild(question)
+  if (spec.context) {
+    const context = el("div", "context md")
+    fillMarkdown(context, spec.context)
+    card.appendChild(context)
+  }
+  const options = el("div", "options")
+  const chosen = new Set()
+  const buttons = new Map()
+  for (const option of spec.options || []) {
+    const button = el("button", "option")
+    button.append(el("span", "n", String(option.index)))
+    const label = el("span", "md")
+    fillMarkdown(label, option.label, true)
+    if (option.description) {
+      const desc = el("span", "desc md")
+      fillMarkdown(desc, option.description, true)
+      label.appendChild(desc)
+    }
+    button.appendChild(label)
+    button.addEventListener("click", () => {
+      if (!spec.multi) {
+        chosen.clear()
+        for (const other of buttons.values()) other.classList.remove("chosen")
+      }
+      if (chosen.has(option.index)) chosen.delete(option.index)
+      else chosen.add(option.index)
+      button.classList.toggle("chosen", chosen.has(option.index))
+    })
+    buttons.set(option.index, button)
+    options.appendChild(button)
+  }
+  card.appendChild(options)
+
+  const noteLabel = el("label", "small", isQuiz ? "Your thinking (optional, the tutor reads it)" : spec.otherLabel || "Something else")
+  const note = el("textarea")
+  note.rows = 2
+  note.placeholder = isQuiz ? "Why you picked it, or what you are unsure about" : "Type your own answer instead"
+  card.append(noteLabel, note)
+
+  const row = el("div", "row")
+  row.style.marginTop = "10px"
+  const submit = el("button", "primary", spec.multi ? "Submit answers" : "Submit")
+  row.appendChild(submit)
+  let dontKnow = null
+  if (isQuiz) {
+    dontKnow = el("button", "", "I don't know")
+    row.appendChild(dontKnow)
+  }
+  const skip = el("button", "quiet", "Skip")
+  row.appendChild(skip)
+  card.appendChild(row)
+
+  function finish(payload, summary) {
+    for (const control of card.querySelectorAll("button, textarea")) control.disabled = true
+    card.classList.add("done")
+    row.remove()
+    if (!note.value.trim()) { noteLabel.remove(); note.remove() }
+    if (summary) card.appendChild(el("div", "context", summary))
+    answerDialog(request.id, payload)
+  }
+  submit.addEventListener("click", () => {
+    const typed = note.value.trim()
+    if (chosen.size === 0 && !(typed && !isQuiz)) return toast("Pick an answer first.", "warning")
+    const reply = isQuiz ? { indices: [...chosen], note: typed } : { indices: [...chosen], other: typed }
+    finish({ value: JSON.stringify(reply) })
+  })
+  dontKnow?.addEventListener("click", () => finish({ value: JSON.stringify({ dontKnow: true, note: note.value.trim() }) }, "You answered: I don't know"))
+  skip.addEventListener("click", () => finish({ cancelled: true }, "Skipped"))
+
+  card.optionButtons = buttons
+  if (isQuiz) lastQuizCard = card
+  append(card, true)
+}
+
+/** Mark a quiz card with the graded result. */
+function gradeQuizCard(card, details) {
+  if (!card || !details || details.status !== "answered") return
+  const correctSet = new Set(details.correctIndices || [])
+  const picked = new Set((details.answers || []).map((a) => a.index))
+  for (const [index, button] of card.optionButtons) {
+    button.classList.remove("chosen")
+    if (correctSet.has(index)) button.classList.add("right")
+    else if (picked.has(index)) button.classList.add("wrongpick")
+  }
+  const good = details.correct === true
+  card.classList.add(details.dontKnow ? "done" : good ? "correct" : "wrong")
+  card.appendChild(el("div", `verdict ${details.dontKnow ? "" : good ? "correct" : "wrong"}`, details.dontKnow ? "You said you didn't know. The answer is highlighted." : good ? "Correct" : "Not quite. The right answer is highlighted."))
+  if (details.explanation) {
+    const explanation = el("div", "md")
+    fillMarkdown(explanation, details.explanation)
+    card.appendChild(explanation)
+  }
+  if (nearBottom()) scroller.scrollTop = scroller.scrollHeight
+}
+
+/** A finished quiz or question from the session history. */
+function addHistoryCard(toolName, details) {
+  if (!details || !details.question) return
+  const card = el("div", "card done")
+  const question = el("div", "q md")
+  fillMarkdown(question, details.question)
+  card.appendChild(question)
+  const buttons = new Map()
+  if (toolName === "quiz" && details.options?.length) {
+    const options = el("div", "options")
+    for (const option of details.options) {
+      const button = el("button", "option")
+      button.disabled = true
+      button.append(el("span", "n", String(option.index)))
+      const label = el("span", "md")
+      fillMarkdown(label, option.label, true)
+      button.appendChild(label)
+      buttons.set(option.index, button)
+      options.appendChild(button)
+    }
+    card.appendChild(options)
+  }
+  card.optionButtons = buttons
+  if (details.status !== "answered") card.appendChild(el("div", "context", details.status === "cancelled" ? "Skipped" : details.message || ""))
+  else if (toolName === "quiz") gradeQuizCard(card, details)
+  else card.appendChild(el("div", "context", "You answered: " + (details.answers || []).map((a) => a.label).join(", ")))
+  if (details.note) card.appendChild(el("div", "context", "Your note: " + details.note))
+  append(card)
+}
+
+/** select / confirm / input / editor dialogs from other extensions. */
+function addGenericDialog(request) {
+  const card = el("div", "card")
+  const title = el("div", "q md")
+  fillMarkdown(title, request.title || "")
+  card.appendChild(title)
+  if (request.message) card.appendChild(el("div", "context", request.message))
+  const finish = (payload) => {
+    for (const control of card.querySelectorAll("button, textarea")) control.disabled = true
+    card.classList.add("done")
+    answerDialog(request.id, payload)
+  }
+  const row = el("div", "row")
+  row.style.marginTop = "10px"
+  if (request.method === "select") {
+    const options = el("div", "options")
+    for (const option of request.options || []) {
+      const button = el("button", "option", option)
+      button.addEventListener("click", () => { button.classList.add("chosen"); finish({ value: option }) })
+      options.appendChild(button)
+    }
+    card.appendChild(options)
+  } else if (request.method === "confirm") {
+    const yes = el("button", "primary", "Yes"), no = el("button", "", "No")
+    yes.addEventListener("click", () => finish({ confirmed: true }))
+    no.addEventListener("click", () => finish({ confirmed: false }))
+    row.append(yes, no)
+  } else {
+    const area = el("textarea")
+    area.rows = request.method === "editor" ? 5 : 2
+    area.value = request.prefill || ""
+    area.placeholder = request.placeholder || ""
+    card.appendChild(area)
+    const submit = el("button", "primary", "Submit")
+    submit.addEventListener("click", () => finish({ value: area.value }))
+    row.appendChild(submit)
+  }
+  const skip = el("button", "quiet", "Skip")
+  skip.addEventListener("click", () => finish({ cancelled: true }))
+  row.appendChild(skip)
+  card.appendChild(row)
+  append(card, true)
+}
+
+function showDialog(request) {
+  if (request.method === "input" && String(request.title || "").startsWith(HOST_UI_PREFIX)) {
+    try {
+      return addQuestionCard(request, JSON.parse(request.title.slice(HOST_UI_PREFIX.length)))
+    } catch { /* fall through to a plain dialog */ }
+  }
+  addGenericDialog(request)
+}
+
+// ── Status: timer, notes file, busy ──────────────────────────────────────────
+
+let busy = false
+let running = false
+
+function setBusy(value) {
+  busy = value
+  $("stop").hidden = !busy
+  $("working").textContent = busy ? "The tutor is working…" : ""
+}
+
+function setStatus(key, text) {
+  const clean = stripAnsi(text).trim()
+  if (key === "drill") {
+    const timer = $("timer")
+    timer.className = ""
+    if (!clean) return (timer.textContent = "")
+    if (clean.includes("Reviewing")) {
+      timer.classList.add("review")
+      timer.textContent = "Reviewing. No timer. Press Next problem when ready"
+    } else {
+      timer.classList.add(clean.includes("time is up") ? "over" : "running")
+      timer.textContent = clean.replace(/^⏱\s*/, "")
+    }
+  } else if (key === "progress") {
+    const match = /(\d+)\/(\d+)[^:]*(?::\s*(.*))?$/.exec(clean)
+    $("progress").hidden = !match
+    if (match) {
+      const done = Number(match[1]), total = Number(match[2])
+      const percent = total > 0 ? Math.round((100 * done) / total) : 0
+      $("progressFill").style.width = percent + "%"
+      $("progressText").textContent = `${percent}% · ${done} of ${total} done` + (match[3] ? ` · now: ${match[3]}` : "")
+    }
+  } else if (key === "md-log") {
+    $("logfile").textContent = clean ? "Notes: " + clean.replace(/^🗒\s*/, "") : "Notes: not being saved"
+  }
+}
+
+// ── Events from pi ───────────────────────────────────────────────────────────
+
+let streaming = null // the tutor message being written
+let renderQueued = false
+
+function handleEvent(event) {
+  switch (event.type) {
+    case "server_hello":
+      running = event.running
+      $("logfile").textContent = ""
+      $("timer").textContent = ""
+      $("timer").className = ""
+      $("progress").hidden = true
+      for (const [key, text] of Object.entries(event.statuses || {})) setStatus(key, text)
+      loadHistory().then(() => { for (const request of event.pendingDialogs || []) showDialog(request) })
+      if (!running) notice("pi is not running.", "error")
+      break
+    case "server_pi_start":
+      running = true
+      break
+    case "server_pi_exit":
+      running = false
+      setBusy(false)
+      notice(event.message + " Reload this page to start it again.", "error")
+      post("/restart").catch(() => {})
+      break
+    case "response": {
+      const waiter = event.id && waiting.get(event.id)
+      if (waiter) {
+        waiting.delete(event.id)
+        event.success ? waiter.resolve(event.data) : waiter.reject(new Error(event.error || "pi refused the command"))
+      } else if (event.success === false) toast(event.error || "Something went wrong.", "error")
+      break
+    }
+    case "agent_start":
+      setBusy(true)
+      break
+    case "agent_end":
+      setBusy(false)
+      streaming = null
+      break
+    case "message_start":
+    case "message_update": {
+      const message = event.message
+      if (message?.role !== "assistant") break
+      const text = assistantText(message)
+      if (!text) break
+      if (!streaming) streaming = addTutorMessage("")
+      streaming.pendingText = text
+      if (!renderQueued) {
+        renderQueued = true
+        // A timer, not an animation frame: frames stop while the tab is hidden.
+        setTimeout(() => {
+          renderQueued = false
+          if (!streaming) return
+          const stick = nearBottom()
+          fillMarkdown(streaming.body, streaming.pendingText)
+          if (stick) scroller.scrollTop = scroller.scrollHeight
+        }, 60)
+      }
+      break
+    }
+    case "message_end": {
+      const message = event.message
+      if (message?.role === "user") addUserMessage(message.content)
+      else if (message?.role === "assistant") {
+        const text = assistantText(message)
+        if (text) {
+          if (!streaming) streaming = addTutorMessage("")
+          const stick = nearBottom()
+          fillMarkdown(streaming.body, text)
+          if (stick) scroller.scrollTop = scroller.scrollHeight
+        }
+        if (message.stopReason === "error" && message.errorMessage) notice(message.errorMessage, "error")
+        streaming = null
+      }
+      break
+    }
+    case "tool_execution_start": {
+      const name = event.toolName
+      if (["quiz", "ask_user_question", "drill_timer", "study_progress"].includes(name)) break
+      const target = event.args?.path || event.args?.agent || event.args?.query || event.args?.url || ""
+      const verb = { read: "Reading", write: "Writing", edit: "Editing", bash: "Running a command", subagent: "Asking a helper:", web_search: "Searching:", web_fetch: "Opening" }[name] || `Using ${name}`
+      append(el("div", "chip", `${verb} ${target}`.trim() + "…"))
+      break
+    }
+    case "tool_execution_end":
+      if (event.toolName === "quiz") gradeQuizCard(lastQuizCard, event.result?.details)
+      break
+    case "extension_ui_request":
+      if (event.method === "notify") toast(stripAnsi(event.message), event.notifyType || "info")
+      else if (event.method === "setStatus") setStatus(event.statusKey, event.statusText)
+      else if (["select", "confirm", "input", "editor"].includes(event.method)) showDialog(event)
+      break
+  }
+}
+
+async function loadHistory() {
+  for (const node of [...feed.children]) if (node.id !== "start") node.remove()
+  streaming = null
+  let messages = []
+  try {
+    const [state, data] = await Promise.all([rpc({ type: "get_state" }), rpc({ type: "get_messages" })])
+    messages = data?.messages || []
+    setBusy(Boolean(state?.isStreaming))
+  } catch { /* pi not ready yet */ }
+  $("start").hidden = messages.length > 0
+  for (const message of messages) {
+    if (message.role === "user") addUserMessage(message.content)
+    else if (message.role === "assistant") {
+      const text = assistantText(message)
+      if (text) addTutorMessage(text)
+    } else if (message.role === "toolResult" && ["quiz", "ask_user_question"].includes(message.toolName)) {
+      addHistoryCard(message.toolName, message.details)
+    }
+  }
+  scroller.scrollTop = scroller.scrollHeight
+}
+
+// ── Sending ──────────────────────────────────────────────────────────────────
+
+function sendPrompt(message) {
+  const command = { type: "prompt", message }
+  // While the tutor is mid-reply a plain message has to say how to queue.
+  if (busy && !message.startsWith("/")) command.streamingBehavior = "steer"
+  return rpc(command).catch((error) => toast(error.message, "error"))
+}
+
+$("send").addEventListener("click", () => {
+  const input = $("input")
+  const text = input.value.trim()
+  if (!text) return input.focus()
+  input.value = ""
+  input.style.height = ""
+  sendPrompt(($("private").checked ? PRIVATE_MARK : "") + text)
+  $("private").checked = false
+})
+$("input").addEventListener("keydown", (event) => {
+  if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
+    event.preventDefault()
+    $("send").click()
+  }
+})
+$("input").addEventListener("input", (event) => {
+  event.target.style.height = "auto"
+  event.target.style.height = Math.min(event.target.scrollHeight + 2, 200) + "px"
+})
+$("done").addEventListener("click", () => sendPrompt("/done"))
+$("next").addEventListener("click", () => sendPrompt("/next"))
+$("stuck").addEventListener("click", () => sendPrompt("I'm stuck on this one. Stop the timer and show me how to do it."))
+$("stop").addEventListener("click", () => rpc({ type: "abort" }).catch(() => {}))
+$("newSession").addEventListener("click", async () => {
+  if (busy) return toast("Wait for the tutor to finish, or press Stop first.", "warning")
+  if (feed.children.length > 1 && !confirm("Start a new session? This one stays saved in its notes file.")) return
+  try {
+    await rpc({ type: "new_session" })
+    await loadHistory()
+  } catch (error) { toast(error.message, "error") }
+})
+
+function startStudy(mode) {
+  const topic = $("topic").value.trim()
+  if (!topic) return $("topic").focus()
+  sendPrompt(mode === "drill" ? `/drill ${topic.replace(/\s*\n\s*/g, " ")}` : `/skill:teach ${topic}`)
+}
+$("teach").addEventListener("click", () => startStudy("teach"))
+$("drill").addEventListener("click", () => startStudy("drill"))
+
+// ── Importing a PDF as page images the tutor can read ────────────────────────
+
+$("importBtn").addEventListener("click", () => $("pdfInput").click())
+$("pdfInput").addEventListener("change", async (event) => {
+  const file = event.target.files[0]
+  event.target.value = ""
+  if (!file) return
+  const status = $("importStatus")
+  const dir = (file.name.replace(/\.pdf$/i, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40)) || "document"
+  try {
+    status.textContent = "Loading the PDF reader…"
+    const pdfjs = await import("https://cdn.jsdelivr.net/npm/pdfjs-dist@4.6.82/build/pdf.min.mjs")
+    pdfjs.GlobalWorkerOptions.workerSrc = "https://cdn.jsdelivr.net/npm/pdfjs-dist@4.6.82/build/pdf.worker.min.mjs"
+    const pdf = await pdfjs.getDocument({ data: await file.arrayBuffer() }).promise
+    for (let number = 1; number <= pdf.numPages; number++) {
+      status.textContent = `Converting page ${number} of ${pdf.numPages}…`
+      const page = await pdf.getPage(number)
+      const base = page.getViewport({ scale: 1 })
+      const viewport = page.getViewport({ scale: Math.min(2.2, 1400 / base.width) })
+      const canvas = document.createElement("canvas")
+      canvas.width = Math.ceil(viewport.width)
+      canvas.height = Math.ceil(viewport.height)
+      const context = canvas.getContext("2d")
+      context.fillStyle = "#fff"
+      context.fillRect(0, 0, canvas.width, canvas.height)
+      // "print" renders without waiting on animation frames, which never
+      // fire while this tab is in the background.
+      await page.render({ canvasContext: context, viewport, intent: "print" }).promise
+      const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"))
+      await post(`/upload?dir=${encodeURIComponent(dir)}&name=page-${number}.png`, blob, true)
+    }
+    status.textContent = `Imported ${pdf.numPages} pages into ${dir}/`
+    const topic = $("topic")
+    const line = pdf.numPages === 1 ? `Read ${dir}/page-1.png.` : `Read ${dir}/page-1.png through ${dir}/page-${pdf.numPages}.png.`
+    topic.value = (topic.value.trim() ? topic.value.trim() + " " : "") + line + " "
+    topic.focus()
+  } catch (error) {
+    status.textContent = "Could not import that PDF: " + error.message
+  }
+})
+
+// ── Go ───────────────────────────────────────────────────────────────────────
+
+if (!window.marked || !window.katex || !window.DOMPurify) {
+  notice("The maths and formatting libraries did not load (no internet?). Text will show unformatted.", "error")
+}
+const events = new EventSource("/events")
+events.onmessage = (message) => {
+  try {
+    handleEvent(JSON.parse(message.data))
+  } catch (error) {
+    console.error(error)
+  }
+}
+events.onerror = () => { $("working").textContent = "Lost contact with the study server. Is its window still open?" }
+</script>
+</body>
+</html>
