@@ -28,6 +28,7 @@
  *                           when time is up; work can still be handed in late.
  */
 
+import { Text } from "@earendil-works/pi-tui"
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent"
 import { spawn } from "node:child_process"
 import * as fs from "node:fs"
@@ -388,9 +389,10 @@ export default function drill(pi: ExtensionAPI) {
     name: "drill_timer",
     label: "Drill Timer",
     description:
-      "Start, stop or check the countdown for a drill problem or a whole timed set. The countdown is shown to the " +
-      "learner in the footer, and they are told when time runs out. Call drill_timer with action 'start' as the LAST " +
-      "thing in the turn that poses the problem, so the clock starts when the learner can read it. The learner hands " +
+      "Pose a drill problem and start its countdown, or stop or check the countdown. 'start' shows the learner the " +
+      "`problem` you pass and starts the clock at the same moment, so pass the whole problem statement there. The " +
+      "countdown is shown to the learner, and they are told when time runs out. Call 'start' as the LAST thing in " +
+      "the turn. The learner hands " +
       "in work with the /done command, which stops the timer by itself and reports the time taken: do not stop the " +
       "timer yourself unless the learner gives up or asks to pause. Call action 'review' as the last thing in a turn " +
       "that corrects wrong work or explains a problem the learner was stuck on: it pauses the drill until the learner " +
@@ -406,7 +408,21 @@ export default function drill(pi: ExtensionAPI) {
         Type.Number({ description: "Time limit in minutes for 'start'. Fractions are fine: 2.5 is 2 min 30 s." }),
       ),
       label: Type.Optional(Type.String({ description: "Short name shown next to the clock, e.g. 'Problem 3' or 'Full quiz'." })),
+      problem: Type.Optional(
+        Type.String({
+          description:
+            "REQUIRED for 'start': the complete problem statement, exactly as the learner should read it, in markdown " +
+            "with LaTeX ($...$). This is what is shown to the learner as the problem, so it must stand on its own: " +
+            "every function, number and instruction. Do not also repeat the problem in your message.",
+        }),
+      ),
     }),
+    renderCall(args: any, theme: any) {
+      let text = theme.fg("toolTitle", theme.bold("drill_timer ")) + theme.fg("muted", String(args.action ?? ""))
+      if (args.label) text += theme.fg("dim", ` ${args.label}`)
+      if (args.action === "start" && args.problem) text += `\n\n${args.problem}\n`
+      return new Text(text, 0, 0)
+    },
     async execute(_id, params, _signal, _onUpdate, ctx) {
       if (params.action === "review") {
         stopTimer(ctx)
@@ -429,6 +445,14 @@ export default function drill(pi: ExtensionAPI) {
           throw new Error(
             "drill_timer: the learner is still reviewing the last correction. Do not pose the next problem or start " +
               "a timer in this turn. End your turn; they will run /next when they are ready.",
+          )
+        }
+        // A timer once started with no problem on screen: the learner sat
+        // watching a countdown for nothing. The problem travels with the call.
+        if (String(params.problem ?? "").trim().length < 10) {
+          throw new Error(
+            "drill_timer: 'start' needs `problem`: the complete problem statement the learner should solve. " +
+              "The learner only sees a problem if it is passed here. Call start again with it.",
           )
         }
         const minutes = Number(params.minutes)

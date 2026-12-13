@@ -21,7 +21,7 @@
  *
  * Environment:
  *     PI_STUDY_PORT   port (default 4317)
- *     PI_STUDY_CMD    command that speaks pi's RPC protocol (default "pi --mode rpc")
+ *     PI_STUDY_CMD    command that speaks pi's RPC protocol (default "pi --mode rpc --continue")
  *     PI_STUDY_OPEN   set to 0 to not open the browser
  */
 
@@ -33,7 +33,9 @@ import { fileURLToPath } from "node:url"
 
 const PORT = Number(process.env.PI_STUDY_PORT) || 4317
 const HOST = "127.0.0.1"
-const PI_COMMAND = process.env.PI_STUDY_CMD || "pi --mode rpc"
+// --continue: restarting the server picks the last session in this folder back
+// up (the page's "New session" button starts a fresh one).
+const PI_COMMAND = process.env.PI_STUDY_CMD || "pi --mode rpc --continue"
 const ROOT = process.cwd()
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const ALLOWED_HOSTS = new Set([`${HOST}:${PORT}`, `localhost:${PORT}`])

@@ -144,6 +144,14 @@ export default function mdLog(pi: ExtensionAPI) {
 		);
 	}
 
+	function problemBlock(args: any): string | null {
+		const problem = String(args?.problem ?? "").trim();
+		if (args?.action !== "start" || !problem) return null;
+		const minutes = Number(args.minutes);
+		const limit = Number.isFinite(minutes) && minutes > 0 ? ` (${minutes} min)` : "";
+		return callout("example", `${String(args.label ?? "").trim() || "Problem"}${limit}`, problem.split("\n"));
+	}
+
 	function assistantBlock(text: string): string {
 		return `> [!abstract] PI\n\n${text}`;
 	}
@@ -270,8 +278,14 @@ export default function mdLog(pi: ExtensionAPI) {
 	pi.on("tool_call", async (event, _ctx) => {
 		if (!logFile) return;
 		const toolName = (event as any).toolName;
-		if (toolName !== "ask_user_question") return;
 		const input = (event as any).input || {};
+		// A drill problem is posed through the timer call, not in the prose.
+		if (toolName === "drill_timer") {
+			const block = problemBlock(input);
+			if (block) await withLock(() => appendToFile(block));
+			return;
+		}
+		if (toolName !== "ask_user_question") return;
 		const question: string = input.question || "";
 		const context: string | undefined = input.details?.trim() || undefined;
 		const options: Array<{ label: string }> = Array.isArray(input.options) ? input.options : [];
@@ -437,6 +451,10 @@ export default function mdLog(pi: ExtensionAPI) {
 					.map((c: any) => (c.text as string).trim())
 					.filter((t: string) => t.length > 0);
 				if (textParts.length > 0) blocks.push(assistantBlock(textParts.join("\n\n")));
+				for (const c of msg.content || []) {
+					const block = c.type === "toolCall" && c.name === "drill_timer" ? problemBlock(c.arguments) : null;
+					if (block) blocks.push(block);
+				}
 				continue;
 			}
 

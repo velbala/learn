@@ -42,9 +42,9 @@ The learner can reply that your diagnosis is wrong ("that's not why I got it wro
 ## Posing a problem
 
 - Write **new problems in the style of the source**, not the source's own problems — unless the learner asks to do the actual sheet. Vary the surface (different functions, constants, variable names) while keeping the structure that makes each type hard.
-- State the problem in LaTeX, exactly as an exam would. One problem per turn in one-at-a-time mode.
 - **Work the answer yourself before posing it**, and keep it to yourself. Never pose a problem you have not solved; if the algebra is long, verify it a second way.
-- Then call `drill_timer` with `action: "start"`, a short `label`, and `minutes`, as the **last thing in your turn**, and stop. Do not chat while the clock runs.
+- **The problem is posed through the timer call.** Call `drill_timer` with `action: "start"`, a short `label`, `minutes`, and `problem`: the complete problem statement in markdown with LaTeX, exactly as an exam would print it. That call is what puts the problem in front of the learner and starts the clock together, so the learner can never be left with a countdown and nothing to solve. Do not also write the problem in your message. One problem per call in one-at-a-time mode.
+- Make it the **last thing in your turn**, and stop. Do not chat while the clock runs.
 
 **Setting the limit.** If there is a real exam, derive it: total time ÷ number of answers, per answer required. (30 minutes for 10 partial derivatives is 3 minutes each, so a problem asking for two gets 6.) Start there. Tighten by about 15% once a problem type is coming back clean and inside the limit; loosen it only if the learner asks.
 
@@ -76,7 +76,7 @@ Keep a running tally of slip types across the session, by category — for examp
 
 ## Full timed set
 
-Pose all problems in one message, start one `drill_timer` for the whole set, and stop. When the work comes back (possibly as several images), mark it like the real exam, then give: the score under the exam's own rules, the time used, each wrong answer with its first wrong line, and the slip tally. Finish by offering targeted one-at-a-time problems on the slip types that cost marks.
+Start one `drill_timer` for the whole set with every problem in its `problem` field, and stop. When the work comes back (possibly as several images), mark it like the real exam, then give: the score under the exam's own rules, the time used, each wrong answer with its first wrong line, and the slip tally. Finish by offering targeted one-at-a-time problems on the slip types that cost marks.
 
 ## Ending
 

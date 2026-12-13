@@ -80,6 +80,8 @@
   .card { background: var(--panel); border: 2px solid var(--accent); border-radius: 12px; padding: 14px 18px; }
   .card.done { border-color: var(--line); border-width: 1px; }
   .card.correct { border-color: var(--good); } .card.wrong { border-color: var(--bad); }
+  .card.problem { border-color: var(--accent); font-size: 17px; }
+  .card.problem .tag { font-size: 13px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
   .card .q { font-weight: 600; }
   .card .context { color: var(--muted); }
   .options { display: flex; flex-direction: column; gap: 8px; margin: 12px 0; }
@@ -146,7 +148,7 @@
     <div id="working"></div>
     <div id="actions" class="row">
       <button id="done" class="primary" title="Captures your Notability window and stops the timer">Hand in my work</button>
-      <button id="next" title="After reviewing a correction: next problem and timer">Next problem</button>
+      <button id="next" disabled title="Lights up after a correction, when the tutor is waiting for you to finish reviewing it">Next problem</button>
       <button id="stuck" title="Stops the timer and explains the method">I'm stuck</button>
       <button id="stop" hidden>Stop</button>
     </div>
@@ -504,6 +506,21 @@ function gradeQuizCard(card, details) {
   if (nearBottom()) scroller.scrollTop = scroller.scrollHeight
 }
 
+const startedTimers = new Map() // toolCallId -> arguments of a running drill_timer call
+
+/** The problem posed by a drill_timer start call. */
+function addProblemCard(args) {
+  const problem = String(args?.problem ?? "").trim()
+  if (args?.action !== "start" || !problem) return
+  const card = el("div", "card problem")
+  const minutes = Number(args.minutes)
+  card.appendChild(el("div", "tag", (args.label || "Problem") + (minutes > 0 ? ` · ${minutes} min` : "")))
+  const body = el("div", "md")
+  fillMarkdown(body, problem)
+  card.appendChild(body)
+  append(card, true)
+}
+
 /** A finished quiz or question from the session history. */
 function addHistoryCard(toolName, details) {
   if (!details || !details.question) return
@@ -603,6 +620,7 @@ function setStatus(key, text) {
   if (key === "drill") {
     const timer = $("timer")
     timer.className = ""
+    $("next").disabled = !clean.includes("Reviewing")
     if (!clean) return (timer.textContent = "")
     if (clean.includes("Reviewing")) {
       timer.classList.add("review")
@@ -638,6 +656,7 @@ function handleEvent(event) {
       $("timer").textContent = ""
       $("timer").className = ""
       $("progress").hidden = true
+      $("next").disabled = true
       for (const [key, text] of Object.entries(event.statuses || {})) setStatus(key, text)
       loadHistory().then(() => { for (const request of event.pendingDialogs || []) showDialog(request) })
       if (!running) notice("pi is not running.", "error")
@@ -705,6 +724,7 @@ function handleEvent(event) {
     }
     case "tool_execution_start": {
       const name = event.toolName
+      if (name === "drill_timer") startedTimers.set(event.toolCallId, event.args)
       if (["quiz", "ask_user_question", "drill_timer", "study_progress"].includes(name)) break
       const target = event.args?.path || event.args?.agent || event.args?.query || event.args?.url || ""
       const verb = { read: "Reading", write: "Writing", edit: "Editing", bash: "Running a command", subagent: "Asking a helper:", web_search: "Searching:", web_fetch: "Opening" }[name] || `Using ${name}`
@@ -713,6 +733,11 @@ function handleEvent(event) {
     }
     case "tool_execution_end":
       if (event.toolName === "quiz") gradeQuizCard(lastQuizCard, event.result?.details)
+      if (event.toolName === "drill_timer") {
+        // Only a timer that really started shows its problem.
+        if (!event.isError) addProblemCard(startedTimers.get(event.toolCallId))
+        startedTimers.delete(event.toolCallId)
+      }
       break
     case "extension_ui_request":
       if (event.method === "notify") toast(stripAnsi(event.message), event.notifyType || "info")
@@ -732,11 +757,15 @@ async function loadHistory() {
     setBusy(Boolean(state?.isStreaming))
   } catch { /* pi not ready yet */ }
   $("start").hidden = messages.length > 0
+  const failed = new Set(messages.filter((m) => m.role === "toolResult" && m.isError).map((m) => m.toolCallId))
   for (const message of messages) {
     if (message.role === "user") addUserMessage(message.content)
     else if (message.role === "assistant") {
       const text = assistantText(message)
       if (text) addTutorMessage(text)
+      for (const part of message.content || []) {
+        if (part.type === "toolCall" && part.name === "drill_timer" && !failed.has(part.id)) addProblemCard(part.arguments)
+      }
     } else if (message.role === "toolResult" && ["quiz", "ask_user_question"].includes(message.toolName)) {
       addHistoryCard(message.toolName, message.details)
     }
